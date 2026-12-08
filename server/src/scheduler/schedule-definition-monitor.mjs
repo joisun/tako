@@ -1,4 +1,7 @@
 import { watch } from 'node:fs'
+import { sep } from 'node:path'
+
+import { isIgnoredDefinitionEntry } from './schedule-definition-paths.mjs'
 
 function invalidKey(values) {
   return JSON.stringify(values.map(({ source_path: path, error_code: code, message }) => [path, code, message]))
@@ -65,7 +68,9 @@ export function createScheduleDefinitionMonitor({
   async function start({ emitInitial = true } = {}) {
     if (closed) throw new Error('Schedule definition monitor is closed')
     await refresh({ emit: emitInitial })
-    watcher = watchFactory(repository.rootDirectory, { recursive: true }, enqueue)
+    watcher = watchFactory(repository.rootDirectory, { recursive: true }, (_event, filename) => {
+      if (!filename?.split(sep).some(isIgnoredDefinitionEntry)) enqueue()
+    })
     watcher.on?.('error', enqueue)
     interval = setIntervalImpl(() => refresh(), rescanMs)
   }

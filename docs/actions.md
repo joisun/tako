@@ -4,7 +4,7 @@ Actions 是 Schedule 的升级。一个 Markdown 文件定义一个 Action；定
 
 ## 定义与启停
 
-默认定义目录仍是 `~/.config/tako/schedules`，沿用 `schedule_definitions_dir` 设置、文件监听、原子写入和 `etag` 并发保护。新建及管理保存使用 `type: tako/action`：
+定义目录默认是 `~/.config/tako/schedules`，可通过 `schedule_definitions_dir` 设置。TAKO 会在各级子目录查找任务，跳过以点开头的目录和文件，以及名为 `node_modules`、`vendor`、`build`、`dist`、`target`、`coverage` 的目录。文件变更后会自动重新读取，保存时沿用原子写入和 `etag` 并发保护。新建及管理保存使用 `type: tako/action`：
 
 ```yaml
 ---

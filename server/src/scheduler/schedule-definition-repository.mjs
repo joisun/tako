@@ -6,6 +6,7 @@ import {
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { definitionEtag, parseScheduleDefinition, serializeScheduleDefinition } from './schedule-definition-codec.mjs'
+import { isIgnoredDefinitionEntry } from './schedule-definition-paths.mjs'
 import { SchedulerError } from './scheduler-errors.mjs'
 
 const MAX_DEFINITION_BYTES = 256 * 1024
@@ -135,7 +136,7 @@ export function createScheduleDefinitionRepository({
     const entries = await readdir(directory, { withFileTypes: true })
     entries.sort((left, right) => left.name.localeCompare(right.name))
     for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue
+      if (isIgnoredDefinitionEntry(entry.name)) continue
       const path = join(directory, entry.name)
       if (!isWithin(root, path)) continue
       if (entry.isDirectory()) await files(path, output)
