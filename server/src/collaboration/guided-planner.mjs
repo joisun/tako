@@ -43,7 +43,7 @@ export function createGuidedTeamPlanner({ database: db, catalog, marketplace, ex
     }
   }
   async function runtime(id) {
-    if (!['codex', 'claude'].includes(id)) throw loopError('GUIDED_INPUT_INVALID', '请选择支持的客户端')
+    if (!['codex', 'claude', 'antigravity'].includes(id)) throw loopError('GUIDED_INPUT_INVALID', '请选择支持的客户端')
     const value = await memberRuntime(id)
     if (value.state !== 'ready') throw loopError('GUIDED_RUNTIME_UNAVAILABLE', '所选客户端不可用，请检查登录与安装状态', 503)
     return value
@@ -123,7 +123,7 @@ export function createGuidedTeamPlanner({ database: db, catalog, marketplace, ex
       const effort = plan.planner.effort ?? (levels(status.models.find(item => item.id === model)).includes('medium') ? 'medium' : null)
       plan.planner = { runtime_id: plan.planner.runtime_id, ...configuration({ model, effort }, status) }
       const statuses = new Map([[plan.planner.runtime_id, status]])
-      for (const id of ['codex', 'claude'].filter(id => id !== plan.planner.runtime_id)) {
+      for (const id of ['codex', 'claude', 'antigravity'].filter(id => id !== plan.planner.runtime_id)) {
         try { statuses.set(id, await runtime(id)) } catch { /* An unavailable optional client is not a candidate. */ }
       }
       entry.pool = await prepareGuidedPool(marketplace); check()
@@ -188,7 +188,7 @@ export function createGuidedTeamPlanner({ database: db, catalog, marketplace, ex
     if (stopping) throw loopError('GUIDED_UNAVAILABLE', '服务正在关闭', 503)
     const request_key = text(input.request_key, '请求标识', 128), requirements = text(input.requirements, '任务需求', 8000)
     const runtime_id = input.runtime_id ?? 'codex'
-    if (!['codex', 'claude'].includes(runtime_id)) throw loopError('GUIDED_INPUT_INVALID', '请选择支持的规划客户端')
+    if (!['codex', 'claude', 'antigravity'].includes(runtime_id)) throw loopError('GUIDED_INPUT_INVALID', '请选择支持的规划客户端')
     const workspace = input.workspace ? text(input.workspace, '项目目录', 2048) : null
     const input_digest = hash({ requirements, workspace, runtime_id, model: input.model ?? null, effort: input.effort ?? null, revision })
     const existing = db.prepare('SELECT id FROM loop_team_plans WHERE request_key=?').get(request_key)
@@ -241,7 +241,7 @@ export function createGuidedTeamPlanner({ database: db, catalog, marketplace, ex
     const used = new Set(), statuses = new Map(), members = []
     for (const row of input.members) {
       const runtime_id = row.runtime_id ?? plan.planner.runtime_id
-      if (!['codex', 'claude'].includes(runtime_id)) throw loopError('GUIDED_INPUT_INVALID', '请选择支持的客户端')
+      if (!['codex', 'claude', 'antigravity'].includes(runtime_id)) throw loopError('GUIDED_INPUT_INVALID', '请选择支持的客户端')
       const candidate_id = row.candidate_id || null
       if (candidate_id && (!plan.candidates.some(value => value.id === candidate_id) || used.has(candidate_id))) throw loopError('GUIDED_INPUT_INVALID', '角色定义不存在或被重复选择')
       if (candidate_id) used.add(candidate_id)

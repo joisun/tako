@@ -13,6 +13,7 @@ import { createSessionMessageStore } from './session-message-store.mjs'
 import { createSessionMessaging } from './runtime/session-messaging.mjs'
 import { createCodexMessageProvider } from './runtime/session-messaging/providers/codex.mjs'
 import { createClaudeMessageProvider } from './runtime/session-messaging/providers/claude.mjs'
+import { createAntigravityMessageProvider } from './runtime/session-messaging/providers/antigravity.mjs'
 import { createTerminalMessageTransport } from './runtime/session-messaging/terminal.mjs'
 import { execFile } from 'node:child_process'
 import { dirname, join } from 'node:path'
@@ -34,6 +35,8 @@ import { createRunStore } from './runs/run-store.mjs'
 import { createOpenCodeRuntimeDefinition } from './runtime/adapters/opencode.mjs'
 import { createCodexRuntimeDefinition } from './runtime/adapters/codex.mjs'
 import { createCodexSessionAdapter } from './runtime/adapters/codex-sessions.mjs'
+import { createAntigravityRuntimeDefinition } from './runtime/adapters/antigravity.mjs'
+import { createAntigravitySessionAdapter } from './runtime/adapters/antigravity-sessions.mjs'
 import { createExecutableResolver } from './runtime/executable-resolver.mjs'
 import { createProcessSupervisor } from './runtime/process-supervisor.mjs'
 import { createRuntimeAgentRegistry } from './runtime/runtime-agent-registry.mjs'
@@ -320,7 +323,7 @@ export async function startDaemon({
       })
       runService.recover()
       const collaborationRegistry = createRuntimeRegistry({
-        definitions: [createCodexRuntime(), createClaudeRuntimeDefinition()],
+        definitions: [createCodexRuntime(), createClaudeRuntimeDefinition(), createAntigravityRuntimeDefinition()],
         resolver: runtimeResolver,
       })
       marketplace = createAgentMarketplace({database:executionDatabase,dataDirectory,clock,onChange:change=>hub.publish(change)})
@@ -438,11 +441,12 @@ export async function startDaemon({
       }),
     })
     runtimeRegistry = createRuntimeRegistry({
-      definitions: [createCodexRuntime(), createOpenCodeRuntime({ runtimeEnvironment })],
+      definitions: [createCodexRuntime(), createOpenCodeRuntime({ runtimeEnvironment }), createAntigravityRuntimeDefinition()],
       resolver: runtimeResolver,
     })
     await startScheduler()
     const codexSessions = createSessionAdapter({ onChange: () => hub.publish() })
+    const antigravitySessions = createAntigravitySessionAdapter({ onChange: () => hub.publish() })
     const sessionResume = createResumeService({
       settings: dashboardSettings,
       terminalLauncher,
@@ -451,11 +455,11 @@ export async function startDaemon({
       runService,
       sessionActivity: options => codexSessions.activity(options),
     })
-    summaries = createSessionSummaries({ store: pins, adapter: codexSessions, settings: dashboardSettings,
+    summaries = createSessionSummaries({ store: pins, adapter: codexSessions, adapters: [codexSessions, antigravitySessions], settings: dashboardSettings,
       registry: runtimeRegistry, workspace: join(dataDirectory, 'summary-workspace'), onChange: () => hub.publish() })
     sessionBrowser = createBrowser({
       summaries,
-      adapters: [codexSessions],
+      adapters: [codexSessions, antigravitySessions],
       settings: dashboardSettings,
       terminalLauncher,
       links,
@@ -469,6 +473,7 @@ export async function startDaemon({
         createCodexMessageProvider({
           readSession: async ref => (await sessionBrowser.read(ref.provider, ref.session_id, ref)).session, terminal: messageTerminal }),
         createClaudeMessageProvider({ terminal: messageTerminal }),
+        createAntigravityMessageProvider({ terminal: messageTerminal }),
       ],
     })
     api = createApi({

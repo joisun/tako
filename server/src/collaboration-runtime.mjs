@@ -356,7 +356,7 @@ export function createCollaborationRuntime({ store, executeAgent, resources, reg
     const result=store.extendProjects(id,input,prepared);changed();return result
   }
   async function memberRuntime(runtimeId) {
-    if (!['codex','claude'].includes(runtimeId)) throw loopError('LOOP_PROVIDER_INVALID','团队成员支持 Codex 或 Claude')
+    if (!['codex','claude','antigravity'].includes(runtimeId)) throw loopError('LOOP_PROVIDER_INVALID','团队成员支持 Codex、Claude 或 Antigravity')
     try {
       const definition = registry.get(runtimeId)
       if (definition.capabilities?.collaboration === false) return {id:runtimeId,state:'unavailable',source:'unavailable',models:[],model_override_supported:false,error_code:'RUNTIME_SHARED_SERVER_UNAVAILABLE'}

@@ -111,7 +111,7 @@ export function createSessionResumeService({
       }
     } else {
       const definition = runtimeRegistry?.get(target.runtime_id)
-      if (target.runtime_id !== 'opencode' || typeof definition?.sessionExists !== 'function') {
+      if (!['opencode', 'antigravity'].includes(target.runtime_id) || typeof definition?.sessionExists !== 'function') {
         throw resumeError('RUNTIME_RESUME_UNSUPPORTED', 'This runtime cannot currently be resumed.', {
           run_id: target.run_id, runtime_id: target.runtime_id,
         })

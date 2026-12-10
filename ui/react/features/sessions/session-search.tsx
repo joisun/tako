@@ -22,7 +22,7 @@ export function SessionSearch({ api, provider, storeId, enabled, activity, statu
     const timer = window.setTimeout(() => setQuery(draft.trim()), 300)
     return () => window.clearTimeout(timer)
   }, [draft])
-  const lookupId = provider === 'codex' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query)
+  const lookupId = ['codex', 'antigravity'].includes(provider) && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(query)
   const reference = { provider, store_id: storeId, session_id: query.toLowerCase() }
   const exact = useQuery({
     queryKey: queryKeys.sessionRead(reference),

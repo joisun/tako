@@ -10,7 +10,7 @@ import { executionMetrics } from './store/metrics.mjs'
 import { createFormalReports } from './store/reports.mjs'
 
 const LIVE_RUNS = new Set(['starting', 'running', 'stopping', 'unknown'])
-const PROVIDERS = new Set(['codex', 'claude'])
+const PROVIDERS = new Set(['codex', 'claude', 'antigravity'])
 const PHASES = ['planning', 'discussing', 'converging', 'implementing', 'verifying']
 const MAX_TEXT = 20_000
 const MEMORY_CONTEXT_CHARACTERS = 12_000

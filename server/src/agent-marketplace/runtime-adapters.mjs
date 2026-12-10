@@ -2,6 +2,7 @@
 export const marketplaceRuntimeAdapters=Object.freeze([
   {id:'codex',name:'Codex',instructions_supported:true,transport:'TAKO Run.prompt → Codex turn/start text input',native_install:false,session_creation_supported:false},
   {id:'claude',name:'Claude Code',instructions_supported:true,transport:'TAKO Run.prompt → Claude stdin',native_install:false,session_creation_supported:false},
+  {id:'antigravity',name:'Antigravity',instructions_supported:true,transport:'TAKO Run.prompt → Antigravity --print',native_install:false,session_creation_supported:false},
   {id:'opencode',name:'OpenCode',instructions_supported:false,transport:null,native_install:false,session_creation_supported:false},
 ])
 export function agentSessionContext(installed){

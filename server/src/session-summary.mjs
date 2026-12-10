@@ -31,7 +31,9 @@ async function context(adapter, ref, signal) {
       signal.throwIfAborted()
       if (seen.has(cursor)) throw new Error('读取会话时分页位置重复。')
       seen.add(cursor)
-      const page = await adapter.messages(ref.session_id, { order, cursor, limit: 50 })
+      const source = typeof adapter?.get === 'function' ? adapter.get(ref.provider) : adapter
+      if (!source) throw new Error(`不支持读取 ${ref.provider} 会话内容。`)
+      const page = await source.messages(ref.session_id, { order, cursor, limit: 50 })
       const messages = order === 'asc' ? page.messages : [...page.messages].reverse()
       for (const message of messages) {
         if (budget <= 0) break
@@ -50,14 +52,15 @@ async function context(adapter, ref, signal) {
   return messages.map(({ role, text }) => ({ role, text }))
 }
 
-export function createSessionSummaries({ store, adapter, settings, registry, workspace, onChange = () => {} }) {
+export function createSessionSummaries({ store, adapter, adapters, settings, registry, workspace, onChange = () => {} }) {
+  const sourceAdapter = Array.isArray(adapters) ? new Map(adapters.map(item => [item.id, item])) : adapter
   const active = new Map()
   let closed = false
 
   async function generate(ref, signal) {
     const { settings: config } = await settings.get()
     if (!config.summary_model) throw new Error('请先在设置中选择会话摘要模型。')
-    const messages = await context(adapter, ref, signal)
+    const messages = await context(sourceAdapter, ref, signal)
     const launch = await registry.resolve('codex')
     await mkdir(workspace, { recursive: true, mode: 0o700 })
     signal.throwIfAborted()

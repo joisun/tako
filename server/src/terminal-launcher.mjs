@@ -80,7 +80,11 @@ function validateSessionId(sessionId) {
 }
 
 function normalizeWindowTitle(title, runtimeId, mode) {
-  let fallback = runtimeId === 'opencode' ? 'OpenCode Resume' : 'Codex Resume'
+  let fallback = runtimeId === 'opencode'
+    ? 'OpenCode Resume'
+    : runtimeId === 'antigravity'
+      ? 'Antigravity Resume'
+      : 'Codex Resume'
   if (mode === 'fork') fallback = 'Codex Fork'
   if (typeof title !== 'string') return fallback
   const normalized = title.replace(/\s+/g, ' ').trim()
@@ -96,7 +100,11 @@ exec ${sessionShellCommand({ runtimePath, runtimeId, sessionId, codexHome, mode 
 }
 
 function sessionShellCommand({ runtimePath, runtimeId, sessionId, codexHome, mode }) {
-  const option = runtimeId === 'opencode' ? '--session' : mode
+  const option = runtimeId === 'opencode'
+    ? '--session'
+    : runtimeId === 'antigravity'
+      ? '--conversation'
+      : mode
   const prefix = codexHome === undefined ? '' : `/usr/bin/env ${shellQuote('CODEX_HOME=' + codexHome)} `
   return `${prefix}${shellQuote(runtimePath)} ${option} ${shellQuote(sessionId)}`
 }
@@ -259,7 +267,7 @@ export function createTerminalLauncher({
     if (mode === 'fork' && runtimeId !== 'codex') {
       throw taskError('RUNTIME_FORK_UNSUPPORTED', 'Only Codex sessions can currently be forked.', { runtime_id: runtimeId })
     }
-    if (!['codex', 'opencode'].includes(runtimeId)) {
+    if (!['codex', 'opencode', 'antigravity'].includes(runtimeId)) {
       throw taskError('RUNTIME_RESUME_UNSUPPORTED', 'This runtime cannot currently be resumed.', { runtime_id: runtimeId })
     }
     if (codexHome !== undefined && (runtimeId !== 'codex' || typeof codexHome !== 'string'
