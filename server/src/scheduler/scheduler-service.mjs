@@ -129,10 +129,14 @@ export function createDefinitionScheduleService({
   async function updateJob(id, etag, patch) {
     const scheduleId = scheduleIdValue(id)
     const existing = await definitions.get(scheduleId)
+    const normalized = await normalizedInput(patch, { patch: true, existingAgent: existing.agent, existingCadence: existing.cadence })
+    if (normalized.agent && normalized.agent !== existing.agent && normalized.session_id === undefined) {
+      normalized.session_id = null
+    }
     return { job: await view(await definitions.update(
       scheduleId,
       expectedEtag(etag),
-      await normalizedInput(patch, { patch: true, existingAgent: existing.agent, existingCadence: existing.cadence }),
+      normalized,
     )) }
   }
 

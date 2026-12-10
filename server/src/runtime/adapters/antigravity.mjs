@@ -156,7 +156,9 @@ export function createAntigravityRuntimeDefinition({
       if (value.event === 'result' && value.result && typeof value.result === 'object') {
         const result = value.result
         const isError = result.status !== 'SUCCESS'
-        const responseText = typeof result.response === 'string' ? result.response : ''
+        const responseText = typeof result.response === 'string' && result.response
+          ? result.response
+          : (typeof result.error === 'string' ? result.error : '')
         return [
           ...(isError && responseText ? [event('text_delta', { text: responseText.slice(-12_000) })] : []),
           event('usage', {
