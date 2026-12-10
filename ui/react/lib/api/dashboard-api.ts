@@ -170,6 +170,7 @@ export interface DashboardApi {
   forkScheduledRun(id: string): Promise<RunResumeResponse>
   openRunFile(id: string, path: string): Promise<{ opened: boolean; path: string }>
   previewRunFileUrl(id: string, path: string): string
+  rerunRun(id: string): Promise<RunResponse>
   followUpRun(id: string, text: string, requestId: string): Promise<{ delivery: { status: string; error?: { message: string } } }>
   steerRun(
     id: string,
@@ -427,6 +428,10 @@ export function createDashboardApi({
       { method: 'POST', body: { path } },
     ),
     previewRunFileUrl: (id, path) => `${baseUrl}/api/v1/runs/${encodeURIComponent(id)}/files/preview${queryString({ path })}`,
+    rerunRun: (id) => request(
+      `/api/v1/runs/${encodeURIComponent(id)}/rerun`,
+      { method: 'POST' },
+    ),
     followUpRun: (id, text, requestId) => request(
       `/api/v1/runs/${encodeURIComponent(id)}/followup`,
       { method: 'POST', body: { text, request_id: requestId } },

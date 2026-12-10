@@ -641,6 +641,15 @@ export function createApiServer({
         sendJson(response, 202, result)
         return
       }
+      const runRerun = pathname.match(/^\/api\/v1\/runs\/([^/]+)\/rerun$/)
+      if (request.method === 'POST' && runRerun && runService && schedulerService) {
+        const runId = safeSegment(runRerun[1])
+        const source = runService.get(runId)
+        const { job } = await schedulerService.getJob(source.schedule_id)
+        const { run } = await runService.rerun(runId, job)
+        sendJson(response, 202, { run: scheduledRun(run) })
+        return
+      }
       const runControl = pathname.match(/^\/api\/v1\/runs\/([^/]+)\/(steer|stop|followup)$/)
       if (request.method === 'POST' && runControl && runService) {
         requireJson(request)

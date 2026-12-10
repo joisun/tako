@@ -43,6 +43,18 @@ export function createRunService({
     return { run: publicRun(run) }
   }
 
+  function rerun(runId, schedule) {
+    const source = runStore.get(runId)
+    if (['queued', 'claimed', 'running'].includes(source.status)) {
+      throw serviceError('RUN_STATE_CONFLICT', '请等待当前运行结束后再重新运行。')
+    }
+    return create({
+      schedule,
+      data: source.data ?? null,
+      origin: 'manual',
+    })
+  }
+
   async function followUp(runId, messaging, { text, request_id }) {
     const run = runStore.get(runId)
     if (!run.session_id) throw serviceError('RUN_STATE_CONFLICT', '此运行尚无会话。')
@@ -301,6 +313,7 @@ export function createRunService({
 
   return Object.freeze({
     create,
+    rerun,
     followUp,
     get: readPublicRun,
     list: (query) => runStore.list(query).map((run) => {

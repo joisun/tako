@@ -2,7 +2,7 @@ import { PromptInput, PromptInputBody, PromptInputFooter, PromptInputSubmit } fr
 import { InputGroupTextarea } from '@/components/ui/input-group'
 import { Pill } from '@/components/kibo-ui/pill'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Clipboard, FileText, GitFork, RefreshCw, Square, Terminal } from 'lucide-react'
+import { Check, Clipboard, FileText, GitFork, RefreshCw, RotateCcw, Square, Terminal } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -21,7 +21,7 @@ import { LiveSession, SessionConversation } from './live-session'
 
 const ACTIVE_STATUSES = new Set(['queued', 'claimed', 'running'])
 
-export function RunDetail({ api, run }: { api: DashboardApi; run: RunRecord }) {
+export function RunDetail({ api, run, onRerun }: { api: DashboardApi; run: RunRecord; onRerun?: (runId: string) => void }) {
   const queryClient = useQueryClient()
   const [copied, setCopied] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -113,6 +113,18 @@ export function RunDetail({ api, run }: { api: DashboardApi; run: RunRecord }) {
       ])
     },
   })
+  const rerun = useMutation({
+    mutationFn: () => api.rerunRun(run.id),
+    onMutate: () => setActionError(''),
+    onError: (error) => setActionError(error instanceof Error ? error.message : '重新运行失败'),
+    onSuccess: async (response) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.runs(run.job_id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.schedules }),
+      ])
+      onRerun?.(response.run.id)
+    },
+  })
   const conversation = useQuery({
     queryKey: queryKeys.runConversation(run.id),
     queryFn: () => api.scheduledRunConversation(run.id),
@@ -163,6 +175,18 @@ export function RunDetail({ api, run }: { api: DashboardApi; run: RunRecord }) {
               onClick={() => cancel.mutate()}
             >
               <Square aria-hidden="true" />停止
+            </Button>
+          ) : null}
+          {!active ? (
+            <Button
+              aria-label="Rerun"
+              title="使用当前 Action 配置和本轮输入重新运行"
+              isPending={rerun.isPending}
+              size="xs"
+              variant="quiet"
+              onClick={() => rerun.mutate()}
+            >
+              <RotateCcw aria-hidden="true" />Rerun
             </Button>
           ) : null}
           {run.thread_id ? (

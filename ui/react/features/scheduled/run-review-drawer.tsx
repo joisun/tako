@@ -78,7 +78,7 @@ export function RunReviewDrawer({
             <div className="run-review-drawer__detail">
               {runDetail.isPending && selectedRunId ? <div className="run-review-drawer__state" aria-busy="true">正在读取 Run…</div> : null}
               {runDetail.isError ? <div className="run-review-drawer__state is-error" role="alert">{runDetail.error.message}</div> : null}
-              {runDetail.data ? <RunDetail key={runDetail.data.run.id} api={api} run={runDetail.data.run} /> : null}
+              {runDetail.data ? <RunDetail key={runDetail.data.run.id} api={api} run={runDetail.data.run} onRerun={setSelectedRunId} /> : null}
               {!selectedRunId && !history.isPending ? <div className="run-review-drawer__state">选择一条 Run 查看详情</div> : null}
             </div>
           </div>
