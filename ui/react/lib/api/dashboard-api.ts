@@ -170,7 +170,7 @@ export interface DashboardApi {
   forkScheduledRun(id: string): Promise<RunResumeResponse>
   openRunFile(id: string, path: string): Promise<{ opened: boolean; path: string }>
   previewRunFileUrl(id: string, path: string): string
-  followUpRun(id: string, text: string, requestId: string): Promise<RunResponse>
+  followUpRun(id: string, text: string, requestId: string): Promise<{ delivery: { status: string; error?: { message: string } } }>
   steerRun(
     id: string,
     input: { expected_turn_revision: number; text: string },

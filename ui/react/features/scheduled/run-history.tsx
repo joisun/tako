@@ -75,7 +75,7 @@ export function RunHistory({
                     <small>{triggerLabel(dispatch.trigger)} · 未创建 Run</small>
                   </td>
                   <td>—</td>
-                  <td>{compactDateTime(dispatch.last_attempted_at ?? dispatch.requested_at)}</td>
+                  <td>—</td>
                   <td>—</td>
                 </tr>
               )
@@ -86,7 +86,7 @@ export function RunHistory({
               <m.tr
                 initial={false} animate={{ opacity: 1 }} transition={transition.fast}
                 key={run.id}
-                aria-label={`${runStatusLabel(run.status)}，${compactDateTime(run.started_at ?? run.created_at)}，${runDuration(run.started_at, run.finished_at)}`}
+                aria-label={`${runStatusLabel(run.status)}，${compactDateTime(run.started_at)}，${runDuration(run.started_at, run.finished_at)}`}
                 aria-selected={run.id === selectedRunId}
                 data-selected={run.id === selectedRunId || undefined}
                 tabIndex={0}
@@ -103,13 +103,14 @@ export function RunHistory({
                     {runStatusLabel(run.status)}
                   </span>
                   <small>{triggerLabel(run.trigger)}{run.reviewed_at ? '' : ' · 未读'}</small>
+                  {run.queue_reason && <small>{run.queue_reason}</small>}
                 </td>
                 <td>
                   <Pill title={run.session_mode_reason === 'inherit_limit'
                     ? `已达到 ${run.max_inherit_runs ?? 20} 轮继承上限，本轮新建会话`
                     : run.thread_mode === 'auto' ? '配置为自动；此标签显示本轮实际使用的方式' : '本轮执行的会话方式'}>{sessionModeLabel(run)}</Pill>
                 </td>
-                <td>{compactDateTime(run.started_at ?? run.created_at)}</td>
+                <td>{compactDateTime(run.started_at)}</td>
                 <td>{runDuration(run.started_at, run.finished_at)}</td>
               </m.tr>
             )

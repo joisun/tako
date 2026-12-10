@@ -43,20 +43,15 @@ export function createRunService({
     return { run: publicRun(run) }
   }
 
-  function followUp(runId, schedule, { text, request_id }) {
-    const source = runStore.get(runId)
-    if (['queued', 'running'].includes(source.status) || !source.session_id) {
-      throw serviceError('RUN_STATE_CONFLICT', '请选择已结束且保存了会话的运行。')
-    }
-    if (schedule.id !== source.schedule_id || schedule.agent !== source.runtime_id
-      || schedule.workspace !== source.snapshot.workspace) {
-      throw serviceError('RUN_STATE_CONFLICT', 'Action 的执行器或工作目录已变更，无法恢复这个会话。')
-    }
-    return create({
-      schedule: { ...schedule, prompt: text, resume_session_id: source.session_id,
-        followup_run_id: source.id, session_mode: 'reuse', session_mode_reason: 'followup' },
-      origin: 'manual',
-      idempotency_key: `followup:${runId}:${request_id}`,
+  async function followUp(runId, messaging, { text, request_id }) {
+    const run = runStore.get(runId)
+    if (!run.session_id) throw serviceError('RUN_STATE_CONFLICT', '此运行尚无会话。')
+    const { providers } = await messaging.sources()
+    const source = providers.find(provider => provider.id === run.runtime_id)
+    if (!source) throw serviceError('RUN_STATE_CONFLICT', '当前执行器未提供会话消息服务。')
+    return messaging.send({
+      session: { provider: source.id, store_id: source.store_id, session_id: run.session_id },
+      mode: 'queue', text, request_id,
     })
   }
 
@@ -65,10 +60,12 @@ export function createRunService({
     if (active.has(run.id) || run.status !== 'queued') return
     const controller = new AbortController()
     const execution = { controller, promise: null, session: null, turnRevision: null }
+    if (scheduleTails.has(run.schedule_id)) execution.queueReason = '等待同一 Action 的上一轮结束'
     const previous = scheduleTails.get(run.schedule_id) ?? Promise.resolve()
     active.set(run.id, execution)
     execution.promise = previous.catch(() => {}).then(() => {
       if (shuttingDown) return
+      execution.queueReason = null
       return launch(run.id, controller.signal)
     }).catch(() => {}).finally(() => {
       active.delete(run.id)
@@ -87,7 +84,17 @@ export function createRunService({
       let queued = runStore.get(runId)
       if (queued.status !== 'queued') return
       if (resources) lease = await resources.wait({ owner: 'schedule', runId,
-        workspace: queued.snapshot.workspace, signal })
+        workspace: queued.snapshot.workspace, signal,
+        onBlocked(blocker) {
+          const reason = blocker.state === 'unknown'
+            ? `等待确认旧执行已退出（${blocker.run_id}）`
+            : '等待其他执行释放工作目录'
+          const execution = active.get(runId)
+          if (execution && execution.queueReason !== reason) {
+            execution.queueReason = reason
+            changed(runId)
+          }
+        } })
       if (signal.aborted) return shuttingDown ? undefined : cancelQueuedIfOpen(runStore, runId)
       const workspaceBefore = await safeWorkspaceSnapshot(queued.snapshot.workspace)
 
@@ -287,6 +294,7 @@ export function createRunService({
     return {
       ...run,
       interactive: Boolean(execution?.session),
+      ...(run.status === 'queued' && execution?.queueReason ? { queue_reason: execution.queueReason } : {}),
       turn_revision: execution?.turnRevision ?? null,
     }
   }
@@ -301,6 +309,7 @@ export function createRunService({
       return {
         ...result,
         interactive: Boolean(execution?.session),
+      ...(run.status === 'queued' && execution?.queueReason ? { queue_reason: execution.queueReason } : {}),
         turn_revision: execution?.turnRevision ?? null,
       }
     }),

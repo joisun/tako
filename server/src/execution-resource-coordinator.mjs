@@ -21,14 +21,16 @@ export function createExecutionResourceCoordinator({ database, isAlive = process
 
   if (!database.prepare('PRAGMA table_info(execution_resources)').all().some(row=>row.name==='access')) database.exec("ALTER TABLE execution_resources ADD COLUMN access TEXT NOT NULL DEFAULT 'write'")
 
-  function acquire({ owner, runId, workspace, workspaces = [workspace], access = 'write' }) {
+  function acquire({ owner, runId, workspace, workspaces = [workspace], access = 'write', onBlocked }) {
     database.exec('BEGIN IMMEDIATE')
     try {
       const claims = database.prepare('SELECT * FROM execution_resources').all()
       const own = claims.find(row => row.owner === owner && row.run_id === runId)
       if (own) throw Object.assign(new Error('Execution already has a resource claim'), { code: 'EXECUTION_ALREADY_CLAIMED' })
-      if (claims.some(row => (row.state==='unknown'||access!=='observe'&&row.access!=='observe'&&(access !== 'read' || row.access !== 'read')) && workspaces.some(path=>overlaps(row.workspace, path)))) {
+      const blocker = claims.find(row => (row.state==='unknown'||access!=='observe'&&row.access!=='observe'&&(access !== 'read' || row.access !== 'read')) && workspaces.some(path=>overlaps(row.workspace, path)))
+      if (blocker) {
         database.exec('COMMIT')
+        onBlocked?.(blocker)
         return null
       }
       for (const path of [...new Set(workspaces)]) database.prepare("INSERT INTO execution_resources(owner,run_id,workspace,pid,state,access) VALUES (?,?,?,NULL,'held',?)").run(owner, runId, path, access)
@@ -53,11 +55,11 @@ export function createExecutionResourceCoordinator({ database, isAlive = process
     }
   }
 
-  async function wait({ owner, runId, workspace, workspaces = [workspace], signal, access = 'write', immediate = false }) {
+  async function wait({ owner, runId, workspace, workspaces = [workspace], signal, access = 'write', immediate = false, onBlocked }) {
     const canonical = [...new Set(await Promise.all(workspaces.map(path=>realpath(path))))].sort()
     if(immediate)return signal.aborted?null:acquire({owner,runId,workspaces:canonical,access})
     while (!signal.aborted) {
-      const claim = acquire({ owner, runId, workspaces: canonical, access })
+      const claim = acquire({ owner, runId, workspaces: canonical, access, onBlocked })
       if (claim) return claim
       await delay(200, undefined, { signal })
     }

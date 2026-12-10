@@ -299,6 +299,7 @@ export interface RunFileChange {
 }
 
 export interface RunRecord {
+  queue_reason?: string
   action_id?: string
   data?: unknown
   id: string

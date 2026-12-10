@@ -309,6 +309,7 @@ function scheduledRun(row) {
     trigger: row.origin ?? row.trigger,
     ...(Object.hasOwn(row, 'data') ? { data: row.data } : {}),
     status: row.status,
+    ...(row.queue_reason ? { queue_reason: row.queue_reason } : {}),
     thread_id: row.session_id ?? row.thread_id ?? null,
     thread_mode: row.thread_mode ?? 'new',
     session_mode: row.session_mode ?? 'new',
@@ -649,10 +650,9 @@ export function createApiServer({
           await readJson(request, { limit: RUN_INTERVENTION_BODY_LIMIT }),
         )
         if (runControl[2] === 'followup') {
-          const source = runService.get(runId)
-          const { job } = await schedulerService.getJob(source.schedule_id)
-          const { run } = await runService.followUp(runId, job, input)
-          sendJson(response, 202, { run: scheduledRun(run) })
+          if (!messaging) throw httpError('SESSION_MESSAGE_UNAVAILABLE', '会话消息服务不可用', 503)
+          const result = await runService.followUp(runId, messaging, input)
+          sendJson(response, 200, result)
           return
         }
         const result = runControl[2] === 'steer'

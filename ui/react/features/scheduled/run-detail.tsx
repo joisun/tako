@@ -21,7 +21,7 @@ import { LiveSession, SessionConversation } from './live-session'
 
 const ACTIVE_STATUSES = new Set(['queued', 'claimed', 'running'])
 
-export function RunDetail({ api, run, onFollowUp }: { api: DashboardApi; run: RunRecord; onFollowUp?: (run: RunRecord) => void }) {
+export function RunDetail({ api, run }: { api: DashboardApi; run: RunRecord }) {
   const queryClient = useQueryClient()
   const [copied, setCopied] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -50,21 +50,25 @@ export function RunDetail({ api, run, onFollowUp }: { api: DashboardApi; run: Ru
   const [draft, setDraft] = useState('')
   const pendingMessage = useRef<{ text: string; id: string } | null>(null)
   const followup = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const text = draft.trim()
       if (pendingMessage.current?.text !== text) {
         const id = globalThis.crypto?.randomUUID?.() ?? `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`
         pendingMessage.current = { text, id }
       }
-      return api.followUpRun(run.id, text, pendingMessage.current.id)
+      const { delivery } = await api.followUpRun(run.id, text, pendingMessage.current.id)
+      if (delivery.status !== 'accepted') {
+        if (delivery.status === 'rejected') pendingMessage.current = null
+        throw new Error(delivery.error?.message ?? '消息尚未确认送达')
+      }
     },
   })
   function sendFollowUp() {
     if (!draft.trim() || followup.isPending) return
-    followup.mutate(undefined, { onSuccess: ({ run: next }) => {
+    followup.mutate(undefined, { onSuccess: () => {
       setDraft('')
       pendingMessage.current = null
-      onFollowUp?.(next)
+      if (!active) void conversation.refetch()
     } })
   }
 
@@ -113,6 +117,7 @@ export function RunDetail({ api, run, onFollowUp }: { api: DashboardApi; run: Ru
     queryKey: queryKeys.runConversation(run.id),
     queryFn: () => api.scheduledRunConversation(run.id),
     enabled: !active && Boolean(run.thread_id),
+    refetchInterval: followup.isSuccess && !active ? 5000 : false,
   })
   const historicalEntries = useMemo(() => {
     const entries = (conversation.data?.messages ?? []).map((message) => ({
@@ -178,7 +183,9 @@ export function RunDetail({ api, run, onFollowUp }: { api: DashboardApi; run: Ru
           </div>
         </div>
         <dl>
-          <div><dt>开始</dt><dd>{fullDateTime(run.started_at ?? run.created_at)}</dd></div>
+          <div><dt>入队</dt><dd>{fullDateTime(run.created_at)}</dd></div>
+          <div><dt>开始</dt><dd>{fullDateTime(run.started_at)}</dd></div>
+          {run.queue_reason && <div><dt>排队原因</dt><dd>{run.queue_reason}</dd></div>}
           <div><dt>耗时</dt><dd>{runDuration(run.started_at, run.finished_at)}</dd></div>
           <div><dt>Exit code</dt><dd>{run.exit_code ?? '—'}</dd></div>
           <div><dt>Runtime</dt><dd>{run.runtime_id}</dd></div>
@@ -242,7 +249,13 @@ export function RunDetail({ api, run, onFollowUp }: { api: DashboardApi; run: Ru
                   ? 'Codex 本地 Session 暂不可用'
                   : 'Session 中没有可展示的对话'}
           />
-          {run.thread_id && onFollowUp ? (
+          {conversation.isError && run.final_message ? (
+            <p className="live-session__notice">本地 Session 不可用，当前显示 Run final message。</p>
+          ) : null}
+        </section>
+      ) : null}
+
+          {run.thread_id ? (
             <PromptInput className="live-session__composer" onSubmit={event => { event.preventDefault(); sendFollowUp() }}>
               <PromptInputBody>
                 <InputGroupTextarea aria-label="继续会话" placeholder="继续这个会话…" value={draft} disabled={followup.isPending}
@@ -254,16 +267,11 @@ export function RunDetail({ api, run, onFollowUp }: { api: DashboardApi; run: Ru
                     }
                   }} />
               </PromptInputBody>
+              {followup.isSuccess && !draft && <p role="status">消息已交给原会话</p>}
               {followup.isError && <p className="live-session__error" role="alert">{followup.error.message}</p>}
               <PromptInputFooter><PromptInputSubmit status={followup.isPending ? 'submitted' : 'ready'} disabled={!draft.trim()} /></PromptInputFooter>
             </PromptInput>
           ) : null}
-          {conversation.isError && run.final_message ? (
-            <p className="live-session__notice">本地 Session 不可用，当前显示 Run final message。</p>
-          ) : null}
-        </section>
-      ) : null}
-
         </TabsContent>
 
         <TabsContent value="input" keepMounted className="run-detail__panel run-detail__panel--input">
