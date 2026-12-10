@@ -127,8 +127,8 @@ export function changeDraftAgent(draft: ScheduleDraft, agent: string): ScheduleD
     ...draft, agent, model: '', reasoning_effort: '', fast_mode: '', network_access: '',
     sandbox_mode: agent === 'opencode' ? 'danger-full-access' : 'read-only',
     dangerConfirmed: false,
-    loadSkills: agent === 'opencode',
-    loadIntegrations: agent === 'opencode',
+    loadSkills: agent === 'opencode' || agent === 'antigravity',
+    loadIntegrations: agent === 'opencode' || agent === 'antigravity',
   }
 }
 

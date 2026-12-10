@@ -11,7 +11,7 @@ const execFileAsync = promisify(execFile)
 const MODEL_CACHE_TTL_MS = 300_000
 const MODEL_PROBE_TIMEOUT_MS = 10_000
 const MAX_CONVERSATION_CHARS = 1024 * 1024
-const REASONING_LEVELS = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh', 'max'])
+const REASONING_LEVELS = Object.freeze([])
 
 const FALLBACK_MODELS = Object.freeze([
   Object.freeze({ id: 'default', displayName: 'Default (CLI config)', reasoningLevels: REASONING_LEVELS }),
@@ -71,7 +71,7 @@ export function createAntigravityRuntimeDefinition({
     fallbackModels: FALLBACK_MODELS,
     capabilities: Object.freeze({
       modelSelection: true,
-      reasoning: true,
+      reasoning: false,
       sessionResume: true,
       sandbox: true,
       interactiveSession: false,
@@ -108,6 +108,7 @@ export function createAntigravityRuntimeDefinition({
         args,
         cwd: spec.workspace,
         stdin: '',
+        timeout_ms: null,
       }
     },
     normalizeResult(result) {

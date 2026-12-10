@@ -440,7 +440,7 @@ export function ScheduleEditorDialog({
                     <div className="schedule-editor__grid">
                       <div className="schedule-editor__field"><FieldLabel>执行客户端</FieldLabel><Select aria-label="Agent" disabled={busy} value={draft.agent} onValueChange={(key) => void changeAgent(String(key))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent>{runtimes.map((runtime) => <SelectItem value={runtime.id} key={runtime.id}>{runtime.display_name}</SelectItem>)}</SelectContent></Select></div>
                       <div className="schedule-editor__field"><FieldLabel>Model</FieldLabel><Select aria-label="Model" disabled={busy || catalogState !== 'ready'} value={draft.model || 'default'} onValueChange={(key) => { const model = String(key) === 'default' ? '' : String(key); const selected = catalog.find(({ slug }) => slug === model); setDraft((current) => ({ ...current, model, reasoning_effort: selected && current.reasoning_effort && !selected.reasoningLevels.includes(current.reasoning_effort) ? '' : current.reasoning_effort })); setError('') }}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">跟随本地默认</SelectItem>{catalog.map((model) => <SelectItem value={model.slug} key={model.slug}>{model.displayName} · {model.slug}</SelectItem>)}</SelectContent></Select></div>
-                      <div className="schedule-editor__field"><FieldLabel>{draft.agent === 'opencode' ? 'Variant' : 'Reasoning'}</FieldLabel><Select aria-label={draft.agent === 'opencode' ? 'Variant' : 'Reasoning'} disabled={busy || catalogState !== 'ready'} value={draft.reasoning_effort || 'default'} onValueChange={(key) => update('reasoning_effort', String(key) === 'default' ? '' : String(key))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">跟随本地默认</SelectItem>{reasoningLevels.map((level) => <SelectItem value={level} key={level}>{level}</SelectItem>)}</SelectContent></Select></div>
+                      {selectedRuntime?.capabilities?.reasoning !== false ? <div className="schedule-editor__field"><FieldLabel>{draft.agent === 'opencode' ? 'Variant' : 'Reasoning'}</FieldLabel><Select aria-label={draft.agent === 'opencode' ? 'Variant' : 'Reasoning'} disabled={busy || catalogState !== 'ready'} value={draft.reasoning_effort || 'default'} onValueChange={(key) => update('reasoning_effort', String(key) === 'default' ? '' : String(key))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">跟随本地默认</SelectItem>{reasoningLevels.map((level) => <SelectItem value={level} key={level}>{level}</SelectItem>)}</SelectContent></Select></div> : null}
                       {draft.agent === 'codex' && <div className="schedule-editor__field"><FieldLabel>Fast mode</FieldLabel><Select aria-label="Fast mode" disabled={busy} value={draft.fast_mode || 'inherit'} onValueChange={(key) => update('fast_mode', String(key) === 'inherit' ? '' : String(key) as 'on' | 'off')}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="inherit">跟随 Codex 默认</SelectItem><SelectItem value="on">开启</SelectItem><SelectItem value="off">关闭（普通速度）</SelectItem></SelectContent></Select></div>}
                       <div className="schedule-editor__field"><FieldLabel htmlFor="schedule-timeout">Timeout (seconds)</FieldLabel><Input disabled={busy} id="schedule-timeout" max={86_400} min={60} type="number" value={draft.timeout_seconds} onChange={(event) => update('timeout_seconds', event.currentTarget.value)} /></div>
                     </div>
@@ -456,21 +456,22 @@ export function ScheduleEditorDialog({
                       </div>
                       <Switch
                         aria-label="Load Skills"
-                        disabled={busy || draft.agent === 'opencode' || isolation?.skills !== true}
-                        checked={draft.loadSkills}
+                        disabled={busy || draft.agent === 'opencode' || draft.agent === 'antigravity' || isolation?.skills !== true}
+                        checked={draft.agent === 'antigravity' ? true : draft.loadSkills}
                         onCheckedChange={(selected) => update('loadSkills', selected)}
                       >
                         <span>Load Skills</span>
                       </Switch>
                       <Switch
                         aria-label="Load integrations"
-                        disabled={busy || draft.agent === 'opencode' || isolation?.integrations !== true}
-                        checked={draft.loadIntegrations}
+                        disabled={busy || draft.agent === 'opencode' || draft.agent === 'antigravity' || isolation?.integrations !== true}
+                        checked={draft.agent === 'antigravity' ? true : draft.loadIntegrations}
                         onCheckedChange={(selected) => update('loadIntegrations', selected)}
                       >
                         <span>Load integrations</span>
                       </Switch>
                       {draft.agent === 'opencode' ? <p>OpenCode 当前继承本机 Skills 和 MCP 配置，暂不支持单独禁用；执行没有操作系统沙箱，文件和网络访问不受隔离。</p> : null}
+                      {draft.agent === 'antigravity' ? <p>Antigravity 当前继承本机 Skills 和 MCP 配置，暂不支持单独禁用。</p> : null}
                     </div>
                   </div>
                   {draft.sandbox_mode === 'workspace-write' ? <p className="schedule-editor__warning"><AlertTriangle aria-hidden="true" />Agent 可以修改 Workspace 内的文件。</p> : null}
