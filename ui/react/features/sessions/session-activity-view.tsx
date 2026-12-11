@@ -14,7 +14,7 @@ import { SessionOrigin } from './session-origin'
 import { SessionResumeButton } from './session-resume-button'
 import { SessionSummary } from './session-summary'
 import { SessionPinButton } from './session-pins'
-import { sessionKey } from './session-format'
+import { formatSessionTime, sessionKey } from './session-format'
 import { projectSessionTree, type SessionTreeNode } from './session-projection'
 import { SessionChildrenSource } from './session-children'
 import { SessionFamilyBadges } from './session-family-badges'
@@ -139,6 +139,7 @@ export function SessionActivityView({ revealHit, revealRow, api, sessions, relat
           {providerNames && providerNames.size > 1 ? <ProviderIcon provider={session.provider} label={providerNames.get(session.provider) ?? session.provider} size={13} /> : null}
           {session.branch ? <span className="session-tree__branch-meta"><SessionOrigin workspace={null} branch={session.branch} /></span> : null}
           {session.team?<span className="session-team-meta">Teams · {session.team.name}{session.team.deleted?' · 已删除':session.team.dissolved?' · 已解散':''} · {session.provider}</span>:session.workspace ? <SessionOrigin workspace={session.workspace} branch={null} /> : null}
+          {session.last_active_at ? <time className="session-row-time" dateTime={session.last_active_at} title={new Date(session.last_active_at).toLocaleString('zh-CN')}>{formatSessionTime(session.last_active_at)}</time> : null}
         </div>
         {pinnedOnly && pinnedKeys?.has(node.key) && <SessionSummary api={api} session={session} compact />}
       </div>

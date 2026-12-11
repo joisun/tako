@@ -228,7 +228,7 @@ export function SessionDetail({ api, session, knownSessions, knownRelations, que
     <section className="session-detail" aria-label="会话预览">
       <header className="session-detail__header">
         <div className="session-detail__heading">
-          <div className="session-detail__identity"><div className="session-detail__title"><SessionActivity session={session} /><h2 title={current.title}>{current.title}</h2></div><SessionTimeRange pages={timelinePages}/>{current.team?<SessionAgent team={current.team}/>:null}</div>
+          <div className="session-detail__identity"><div className="session-detail__title"><SessionActivity session={session} /><h2 title={current.title}>{current.title}</h2></div><SessionTimeRange pages={timelinePages} session={current} />{current.team?<SessionAgent team={current.team}/>:null}</div>
           <div className="session-detail__tools">
             <SessionPinButton api={api} session={current} />
             {canResume ? <SessionResumeButton api={api} session={{ ...current, state: session.state }} /> : null}
@@ -280,10 +280,18 @@ export function SessionDetail({ api, session, knownSessions, knownRelations, que
   )
 }
 
-function SessionTimeRange({ pages }: { pages: SessionTimeline[] }) {
+function SessionTimeRange({ pages, session }: { pages: SessionTimeline[]; session: BrowserSession }) {
   const bounds = pages.find(page => page.bounds?.end_state === 'known')?.bounds
   const format = (at: string) => new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-  return <div className="session-detail__subtitle">
-    {bounds?.start_at && bounds.end_at ? <><time dateTime={bounds.start_at} title="会话开始">{format(bounds.start_at)}</time><span>–</span><time dateTime={bounds.end_at} title="最后一条消息">{format(bounds.end_at)}</time></> : null}
-  </div>
+  if (bounds?.start_at && bounds.end_at) {
+    return <div className="session-detail__subtitle">
+      <time dateTime={bounds.start_at} title="会话开始">{format(bounds.start_at)}</time><span>–</span><time dateTime={bounds.end_at} title="最后一条消息">{format(bounds.end_at)}</time>
+    </div>
+  }
+  if (session.last_active_at) {
+    return <div className="session-detail__subtitle">
+      <time dateTime={session.last_active_at} title="最近活跃">{format(session.last_active_at)}</time>
+    </div>
+  }
+  return <div className="session-detail__subtitle" />
 }

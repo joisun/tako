@@ -57,6 +57,8 @@
 .session-provider-icon[data-provider='antigravity'] { color: #4285f4; }
 .session-sidebar-tree { padding: 4px 6px; --ui-tvc-h: 30px; --ui-tvc-indent: 14px; --ui-tvc-ink: var(--text-primary); --ui-tvc-icon: var(--text-muted); --ui-tvc-meta: var(--text-muted); --ui-tvc-faint: var(--text-muted); --ui-tvc-wash: var(--surface-2); --ui-tvc-fill: color-mix(in oklab, var(--accent) 12%, var(--surface-1)); --ui-tvc-guide: var(--border-subtle); --ui-tvc-guide-on: var(--accent-strong); --ui-tvc-focus: var(--accent-strong); }
 .session-sidebar-tree .ui-tvc__meta { display: inline-flex; align-items: center; }
+.session-sidebar-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.session-row-time { flex-shrink: 0; margin-left: auto; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .session-batch-checkbox { flex: none; width: 14px; height: 14px; margin: 0 4px 0 0; accent-color: var(--accent-strong); cursor: pointer; }
 .session-batch-bar { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .session-notices-dock { position: fixed; z-index: 50; right: 20px; bottom: 20px; width: min(360px, calc(100vw - 32px)); pointer-events: none; }

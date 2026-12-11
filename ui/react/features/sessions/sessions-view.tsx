@@ -24,7 +24,7 @@ import { SessionAncestorSource } from './session-children'
 import { collectSessionFamily, indexSessionRelations, projectSessionTree } from './session-projection'
 import { SessionSearch } from './session-search'
 import { SessionOrigin } from './session-origin'
-import { sessionKey } from './session-format'
+import { formatSessionTime, sessionKey } from './session-format'
 import { SessionPinButton, useSessionPins } from './session-pins'
 import { sessionReadRequests } from './session-timeline-queue'
 import { SessionSummary } from './session-summary'
@@ -351,11 +351,17 @@ export function SessionsView({ api }: { api: DashboardApi }) {
           : sessionStatusGroup(s) !== SessionStatusGroup.Unknown
             ? <SessionActivity session={s} />
             : undefined
+      const timeLabel = formatSessionTime(s.last_active_at)
       return {
         id: key,
         label: s.title,
         icon,
-        meta: providerNames.size > 1 ? <ProviderIcon provider={s.provider} label={providerLabel} size={13} /> : undefined,
+        meta: (timeLabel || providerNames.size > 1) ? (
+          <span className="session-sidebar-meta">
+            {timeLabel ? <time dateTime={s.last_active_at!} title={new Date(s.last_active_at!).toLocaleString('zh-CN')}>{timeLabel}</time> : null}
+            {providerNames.size > 1 ? <ProviderIcon provider={s.provider} label={providerLabel} size={13} /> : null}
+          </span>
+        ) : undefined,
         ...(children.length ? { children } : {}),
       }
     }
