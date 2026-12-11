@@ -519,6 +519,14 @@ export function createApiServer({
             return
           }
         }
+        if (request.method === 'POST' && pathname === '/api/v1/session-browser/delete') {
+          requireJson(request)
+          const input = exactBody(await readJson(request, { limit: 64 * 1024 }), new Set(['sessions']), 'Session delete', 'SESSION_BROWSER_INPUT_INVALID')
+          const result = await sessionBrowser.deleteSessions(input)
+          if (result.deleted.length) hub.publish()
+          sendJson(response, 200, result)
+          return
+        }
         if (request.method === 'GET' && pathname === '/api/v1/session-browser/relations') {
           sendJson(response, 200, await sessionBrowser.relations(Object.fromEntries(url.searchParams)))
           return

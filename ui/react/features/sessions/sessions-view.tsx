@@ -1,13 +1,14 @@
 import { m } from 'motion/react'
 import { transition } from '@/lib/motion'
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, CornerDownRight, Folder, FolderOpen, GitBranch, GitFork, List, MessagesSquare, PanelRightOpen, Pin, RefreshCw } from 'lucide-react'
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronDown, ChevronRight, CornerDownRight, Folder, FolderOpen, GitBranch, GitFork, List, MessagesSquare, PanelRightOpen, Pin, RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { SegmentedControl } from '@/components/ui/segmented-control'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { TreeView, type TreeNode } from '@/components/ui/tree-view'
 import { ProviderIcon } from '@/components/agents/provider-icon'
@@ -59,6 +60,9 @@ export function SessionsView({ api }: { api: DashboardApi }) {
   }, [connectionError, client])
   const [statusSort, setStatusSort] = useState<SessionStatusGroup | null>(null)
   const [pinnedOnly, setPinnedOnly] = useState(false)
+  const [batchMode, setBatchMode] = useState(false)
+  const [selectedForDelete, setSelectedForDelete] = useState<Set<string>>(() => new Set())
+  const [pendingDelete, setPendingDelete] = useState<BrowserSession[] | null>(null)
   const [pinnedLayout, setPinnedLayout] = useState(() => localStorage.getItem('tako.pinned-layout') === 'cards' ? 'cards' : 'list')
   const pins = useSessionPins(api)
   const pinnedKeys = useMemo(() => new Set((pins.data?.pins ?? []).map(sessionKey)), [pins.data])
@@ -84,6 +88,31 @@ export function SessionsView({ api }: { api: DashboardApi }) {
   const [readError, setReadError] = useState('')
   const [reading, setReading] = useState(false)
   const readRequest = useRef<AbortController | null>(null)
+  const deleteMutation = useMutation({
+    mutationFn: (targets: BrowserSession[]) => api.deleteSessions(targets),
+    onError: (error) => {
+      setReadError(error instanceof Error ? error.message : '删除会话失败')
+      setPendingDelete(null)
+    },
+    onSuccess: async (result) => {
+      const deletedKeys = new Set(result.deleted.map(sessionKey))
+      if (selection && deletedKeys.has(sessionKey(selection.session))) {
+        setSelection(null)
+        setReaderOpen(false)
+      }
+      setPendingDelete(null)
+      setBatchMode(false)
+      setSelectedForDelete(new Set())
+      if (result.failed.length) {
+        setReadError(`已删除 ${result.deleted.length} 条，${result.failed.length} 条失败：${result.failed[0].error}`)
+      } else if (result.skipped.length) {
+        setReadError(`已删除 ${result.deleted.length} 条，跳过 ${result.skipped.length} 条运行中或已 Pin 会话`)
+      } else {
+        setReadError('')
+      }
+      await client.invalidateQueries({ queryKey: queryKeys.sessionBrowser })
+    },
+  })
   useEffect(() => {
     const url = new URL(window.location.href)
     url.searchParams.delete('sessions')
@@ -105,6 +134,7 @@ export function SessionsView({ api }: { api: DashboardApi }) {
   const isList = groupMode === 'list'
   const isBranch = groupMode === 'branch'
   const scope = isList ? '' : isBranch ? branch : workspace
+  const canDelete = isList ? providerList.some((p) => p.capabilities.delete) : Boolean(provider?.capabilities.delete)
   const activity = useQuery({
     queryKey: queryKeys.sessionActivity(providerId, provider?.store_id ?? ''),
     queryFn: () => api.sessionActivity(providerId),
@@ -490,6 +520,42 @@ export function SessionsView({ api }: { api: DashboardApi }) {
             {pinnedOnly && <SegmentedControl label="Pinned 视图" value={pinnedLayout}
               options={[{ value: 'list', label: '列表' }, { value: 'cards', label: '卡片' }]}
               onValueChange={layout => { setPinnedLayout(layout); localStorage.setItem('tako.pinned-layout', layout) }} />}
+            {canDelete && !pinnedOnly ? (
+              <div className="session-batch-bar">
+                {batchMode ? (
+                  <>
+                    <Button
+                      size="xs"
+                      variant="quiet"
+                      onClick={() => {
+                        const deletable = rootSessions.filter((s) => s.state !== 'active' && !pinnedKeys.has(sessionKey(s)))
+                        setSelectedForDelete((current) =>
+                          current.size === deletable.length ? new Set() : new Set(deletable.map(sessionKey)),
+                        )
+                      }}
+                    >
+                      全选当前
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      disabled={selectedForDelete.size === 0 || deleteMutation.isPending}
+                      onClick={() => {
+                        const targets = sessions.filter((s) => selectedForDelete.has(sessionKey(s)))
+                        if (targets.length) setPendingDelete(targets)
+                      }}
+                    >
+                      <Trash2 aria-hidden="true" />删除 ({selectedForDelete.size})
+                    </Button>
+                    <Button size="xs" variant="quiet" onClick={() => { setBatchMode(false); setSelectedForDelete(new Set()) }}>取消</Button>
+                  </>
+                ) : (
+                  <Button size="xs" variant="quiet" onClick={() => { setBatchMode(true); setSelectedForDelete(new Set()) }}>
+                    <Trash2 aria-hidden="true" />批量清理
+                  </Button>
+                )}
+              </div>
+            ) : null}
             <Button className="session-sheet-toggle" aria-label="展开会话面板" isIconOnly size="xs" variant="quiet" disabled={!selection || readerOpen} onClick={() => setReaderOpen(true)}><PanelRightOpen /></Button>
           </header>
           <section className="sessions-activity-panel">
@@ -504,11 +570,30 @@ export function SessionsView({ api }: { api: DashboardApi }) {
             </article>)}</div>
             {!rootSessions.length && !results.isFetching && !results.hasNextPage && !results.isError && <p className="session-state">当前范围没有已标记会话</p>}
             <AutoPager enabled={Boolean(results.hasNextPage) && !results.isError} loading={results.isFetching} onMore={() => results.fetchNextPage()} />
-          </div> : <SessionActivityView flat={isList} providerNames={isList ? providerNames : undefined} revealHit={revealHit} revealRow={revealRow} pinnedOnly={pinnedOnly} pinnedKeys={pinnedKeys} canResume={Boolean(provider?.capabilities.resume)} key={`${providerId}:${groupMode}:${workspace}:${branch}:${pinnedOnly}`} api={api} sessions={sessions} relations={relations} relationIndex={relationIndex} knownSessions={knownSessions} onChildren={rememberChildren} ancestorState={family.missingParents.length === 0 ? 'complete' : family.missingParents.some(ref => !unavailableAncestors.has(sessionKey(ref))) ? 'pending' : 'unavailable'} activity={nativeActivity} statuses={nativeStatuses} statusSort={statusSort} selection={selection?.session ?? null} hasMore={!isList && Boolean(results.hasNextPage) && !results.isError} loadingMore={!isList && results.isFetching} onMore={() => results.fetchNextPage()}
+          </div> : <SessionActivityView flat={isList} providerNames={isList ? providerNames : undefined} canDelete={canDelete} batchMode={batchMode} selectedKeys={selectedForDelete} onToggleSelect={(target) => setSelectedForDelete((current) => { const next = new Set(current); const key = sessionKey(target); if (next.has(key)) next.delete(key); else next.add(key); return next })} onDeleteSession={(target) => setPendingDelete([target])} revealHit={revealHit} revealRow={revealRow} pinnedOnly={pinnedOnly} pinnedKeys={pinnedKeys} canResume={Boolean(provider?.capabilities.resume)} key={`${providerId}:${groupMode}:${workspace}:${branch}:${pinnedOnly}`} api={api} sessions={sessions} relations={relations} relationIndex={relationIndex} knownSessions={knownSessions} onChildren={rememberChildren} ancestorState={family.missingParents.length === 0 ? 'complete' : family.missingParents.some(ref => !unavailableAncestors.has(sessionKey(ref))) ? 'pending' : 'unavailable'} activity={nativeActivity} statuses={nativeStatuses} statusSort={statusSort} selection={selection?.session ?? null} hasMore={!isList && Boolean(results.hasNextPage) && !results.isError} loadingMore={!isList && results.isFetching} onMore={() => results.fetchNextPage()}
             onSelect={selectSession} onLatest={session => void selectLatest(session)} onReadSession={(ref) => void onReadSession(ref)} />}
           </section>
         </div>
       </div>
+      <Dialog open={Boolean(pendingDelete)} onOpenChange={(open) => { if (!open && !deleteMutation.isPending) setPendingDelete(null) }}>
+        <DialogContent aria-label="确认删除会话">
+          <DialogHeader>
+            <DialogTitle>永久删除会话</DialogTitle>
+            <DialogDescription>将永久删除 {pendingDelete?.length ?? 0} 条会话及其本地数据文件（不可恢复）。</DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <p className="session-delete-dialog__body">
+              {pendingDelete?.length === 1
+                ? `确认删除「${pendingDelete[0].title}」？`
+                : `确认删除所选的 ${pendingDelete?.length ?? 0} 条会话？进行中或已 Pin 的会话会自动跳过。`}
+            </p>
+          </DialogBody>
+          <DialogFooter className="session-delete-dialog__actions">
+            <Button size="sm" variant="quiet" disabled={deleteMutation.isPending} onClick={() => setPendingDelete(null)}>取消</Button>
+            <Button size="sm" variant="primary" isPending={deleteMutation.isPending} onClick={() => { if (pendingDelete?.length) deleteMutation.mutate(pendingDelete) }}>确认删除</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <div className="session-reader-sheet-host" ref={setReaderHost}>
           {selection && readerHost ? <Sheet open={readerOpen} onOpenChange={changeReaderOpen} modal={false}><SheetContent ref={readerPopup} container={readerHost} keepMounted initialFocus={readerPopup} finalFocus={false} floating className="session-reader-sheet" aria-label="会话面板">
             <div className="session-reader-sheet__content"><SessionDetail canResume={Boolean(provider?.capabilities.resume)} key={sessionKey(selection.session)} api={api} session={withStatus(knownSessions.get(sessionKey(selection.session))??selection.session)} knownSessions={knownSessions} knownRelations={relations} query={selection.query} at={selection.at} itemId={selection.itemId} followRequest={selection.followRequest} onReadSession={(ref) => void onReadSession(ref)} onLoadTimeline={() => void client.invalidateQueries({ queryKey: queryKeys.sessionTimeline(selection.session, 'session', selection.session.updated_at ?? '') })} active={readerOpen} onSeek={(at, itemId) => setSelection(current => current ? { ...current, query: '', at, itemId, followRequest: ++followRequestSequence.current } : current)} onBack={() => changeReaderOpen(false)} /></div>

@@ -7,6 +7,7 @@ import type {
   DashboardSettingsResponse,
   SessionFilters,
   SessionActivityPage,
+  SessionDeleteResponse,
   SessionMessagesPage,
   SessionPage,
   SessionProvider,
@@ -126,6 +127,7 @@ export interface DashboardApi {
   generateSessionSummary(session: SessionRef): Promise<{ summary: SessionSummaryRecord }>
   sessionPins(): Promise<{ pins: SessionPin[] }>
   setSessionPin(session: SessionRef, pinned: boolean): Promise<{ pin: SessionPin | null; changed: boolean }>
+  deleteSessions(sessions: SessionRef[]): Promise<SessionDeleteResponse>
   pinnedSessions(provider: string, filters: SessionFilters): Promise<SessionPage>
   sessionActivity(provider: string): Promise<SessionActivityPage>
   sessionProviders(): Promise<{ providers: SessionProvider[] }>
@@ -333,6 +335,11 @@ export function createDashboardApi({
     ),
     sessionPins: () => request('/api/v1/session-browser/pins'),
     setSessionPin: (session, pinned) => request('/api/v1/session-browser/pins', { method: 'PUT', body: { session: { provider: session.provider, store_id: session.store_id, session_id: session.session_id }, pinned }, requestTimeoutMs: RUNTIME_TIMEOUT_MS }),
+    deleteSessions: (sessions) => request('/api/v1/session-browser/delete', {
+      method: 'POST',
+      body: { sessions: sessions.map((s) => ({ provider: s.provider, store_id: s.store_id, session_id: s.session_id })) },
+      requestTimeoutMs: RUNTIME_TIMEOUT_MS,
+    }),
     pinnedSessions: (provider, filters) => request(`/api/v1/session-browser/${encodeURIComponent(provider)}/pinned${queryString(filters)}`, { requestTimeoutMs: RUNTIME_TIMEOUT_MS }),
     sessionActivity: (provider) => request(`/api/v1/session-browser/${encodeURIComponent(provider)}/activity`),
     sessionProviders: () => request('/api/v1/session-browser/providers'),

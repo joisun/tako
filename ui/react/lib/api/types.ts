@@ -3,7 +3,13 @@ export interface SessionProvider {
   id: string
   name: string
   store_id: string
-  capabilities: { full_text_search: boolean; search_experimental: boolean; message_location: boolean; resume: boolean; live_presence?: boolean; branch_groups?: boolean }
+  capabilities: { full_text_search: boolean; search_experimental: boolean; message_location: boolean; resume: boolean; delete?: boolean; live_presence?: boolean; branch_groups?: boolean }
+}
+
+export interface SessionDeleteResponse {
+  deleted: SessionRef[]
+  skipped: { session: SessionRef; reason: 'active' | 'pinned' }[]
+  failed: { session: SessionRef; error: string }[]
 }
 
 export interface SessionActivityPage {

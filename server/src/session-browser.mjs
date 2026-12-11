@@ -282,6 +282,76 @@ export function createSessionBrowser({ adapters, settings, terminalLauncher, lin
       })
       return { ok: true, terminal_label: launch.terminal_label, ...(launch.action ? { action: launch.action } : {}) }
     },
+    async deleteSessions(input) {
+      if (!Array.isArray(input?.sessions) || input.sessions.length === 0 || input.sessions.length > 100) {
+        throw sessionBrowserError('SESSION_BROWSER_INPUT_INVALID', '请选择 1 到 100 条要删除的会话')
+      }
+      const unique = new Map()
+      for (const raw of input.sessions) {
+        const ref = normalizeSessionReference(raw)
+        unique.set(sessionReferenceKey(ref), ref)
+      }
+      const pinnedSet = new Set((pins?.list() ?? []).map(sessionReferenceKey))
+      const activityByProvider = new Map()
+      const deleted = []
+      const skipped = []
+      const failed = []
+      const grouped = new Map()
+
+      for (const [key, ref] of unique) {
+        const adapter = source(ref.provider)
+        if (ref.store_id !== adapter.storeId) {
+          failed.push({ session: ref, error: '会话来源已改变' })
+          continue
+        }
+        if (!adapter.deleteSession && !adapter.deleteSessions) {
+          failed.push({ session: ref, error: '此来源不支持删除会话' })
+          continue
+        }
+        if (pinnedSet.has(key)) {
+          skipped.push({ session: ref, reason: 'pinned' })
+          continue
+        }
+        if (!activityByProvider.has(adapter.id)) {
+          const snapshot = await adapter.activity?.().catch(() => null)
+          const activeIds = new Set(
+            snapshot?.available && snapshot.store_id === adapter.storeId
+              ? (snapshot.sessions ?? []).filter((s) => s.state === 'active').map((s) => s.session_id)
+              : [],
+          )
+          activityByProvider.set(adapter.id, activeIds)
+        }
+        if (activityByProvider.get(adapter.id).has(ref.session_id)) {
+          skipped.push({ session: ref, reason: 'active' })
+          continue
+        }
+        const bucket = grouped.get(adapter.id) ?? { adapter, refs: [] }
+        bucket.refs.push(ref)
+        grouped.set(adapter.id, bucket)
+      }
+
+      for (const { adapter, refs } of grouped.values()) {
+        if (typeof adapter.deleteSessions === 'function') {
+          try {
+            await adapter.deleteSessions(refs.map((r) => r.session_id))
+            deleted.push(...refs)
+          } catch (error) {
+            for (const ref of refs) failed.push({ session: ref, error: error?.message || '删除失败' })
+          }
+        } else {
+          for (const ref of refs) {
+            try {
+              await adapter.deleteSession(ref.session_id)
+              deleted.push(ref)
+            } catch (error) {
+              failed.push({ session: ref, error: error?.message || '删除失败' })
+            }
+          }
+        }
+      }
+
+      return { deleted, skipped, failed }
+    },
     close() {
       for (const adapter of sources.values()) adapter.close?.()
     },

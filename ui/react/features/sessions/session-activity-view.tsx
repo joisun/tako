@@ -1,6 +1,6 @@
 import { m } from 'motion/react'
 import { transition } from '@/lib/motion'
-import { ChevronDown, ChevronRight, Folder, UsersRound } from 'lucide-react'
+import { ChevronDown, ChevronRight, Folder, Trash2, UsersRound } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { SessionAgent } from '@/components/agents/session-agent'
@@ -21,8 +21,11 @@ import { SessionFamilyBadges } from './session-family-badges'
 import type { SessionRelationIndex } from './session-projection'
 import { compareSessions, sessionStatusGroup, sessionWithStatus, type SessionStatusGroup } from './session-status'
 
-export function SessionActivityView({ revealHit, revealRow, api, sessions, relations, relationIndex, knownSessions, onChildren, canResume = true, ancestorState = 'complete', activity, statuses, statusSort, selection, onSelect, onLatest, onReadSession, hasMore = false, loadingMore = false, onMore = () => {}, pinnedOnly = false, pinnedKeys, flat = false, providerNames }: {
+export function SessionActivityView({ revealHit, revealRow, api, sessions, relations, relationIndex, knownSessions, onChildren, canResume = true, canDelete = false, batchMode = false, selectedKeys, onToggleSelect, onDeleteSession, ancestorState = 'complete', activity, statuses, statusSort, selection, onSelect, onLatest, onReadSession, hasMore = false, loadingMore = false, onMore = () => {}, pinnedOnly = false, pinnedKeys, flat = false, providerNames }: {
   pinnedOnly?: boolean; pinnedKeys?: Set<string>; flat?: boolean; providerNames?: Map<string, string>
+  canDelete?: boolean; batchMode?: boolean; selectedKeys?: Set<string>
+  onToggleSelect?: (session: BrowserSession) => void
+  onDeleteSession?: (session: BrowserSession) => void
   api: DashboardApi; canResume?: boolean; sessions: BrowserSession[]; relations: SessionRelation[]; ancestorState?: 'pending' | 'unavailable' | 'complete'; relationIndex: SessionRelationIndex; knownSessions: Map<string, BrowserSession>; onChildren: (key: string, pages: SessionPage[]) => void; activity?: SessionActivityPage; statuses: Map<string, BrowserSession>; statusSort: SessionStatusGroup | null
   revealHit: BrowserSession | null
   revealRow: (row: HTMLElement | null) => void
@@ -98,6 +101,16 @@ export function SessionActivityView({ revealHit, revealRow, api, sessions, relat
       {depth > 0 ? <span className="session-tree__connector" data-last={lastSibling || undefined} aria-hidden="true" style={{ left: 9 + (depth - 1) * 18 }} /> : null}
       <div className="session-tree__row" ref={revealHit && node.key === selectedKey ? revealRow : undefined} data-selected={node.key === selectedKey || undefined} data-depth={depth} style={{ marginInlineStart: depth * 18 }}>
         <div className="session-tree__title-row">
+          {batchMode ? (
+            <input
+              type="checkbox"
+              className="session-batch-checkbox"
+              aria-label={`选择 ${session.title}`}
+              disabled={session.state === 'active' || Boolean(pinnedKeys?.has(node.key))}
+              checked={Boolean(selectedKeys?.has(node.key))}
+              onChange={() => onToggleSelect?.(session)}
+            />
+          ) : null}
           <span className="session-tree__toggle-slot">{children.length ? <button className="session-tree__toggle" type="button" aria-label={(isExpanded ? '折叠 ' : '展开 ') + session.title} aria-expanded={isExpanded} onClick={() => toggle(node.key)}>{isExpanded ? <ChevronDown /> : <ChevronRight />}</button> : null}</span>
           <SessionActivity session={session} />
           {session.team?<SessionAgent team={session.team}/>:null}
@@ -107,6 +120,19 @@ export function SessionActivityView({ revealHit, revealRow, api, sessions, relat
           <span className="session-tree__sources">{session.state !== 'unavailable' ? <SessionChildrenSource api={api} session={session} expanded={isExpanded} onData={onChildren} /> : null}</span>
           <SessionPinButton api={api} session={session} />
           {canResume ? <SessionResumeButton api={api} session={session} /> : null}
+          {!batchMode && canDelete && onDeleteSession ? (
+            <Button
+              aria-label={`删除会话 ${session.title}`}
+              title={session.state === 'active' ? '运行中的会话不可删除' : pinnedKeys?.has(node.key) ? '已 Pin 的会话受保护，请先取消 Pin' : '永久删除会话及本地文件'}
+              disabled={session.state === 'active' || Boolean(pinnedKeys?.has(node.key))}
+              isIconOnly
+              size="xs"
+              variant="quiet"
+              onClick={() => onDeleteSession(session)}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          ) : null}
         </div>
         <div className="session-tree__workspace-row">
           {providerNames && providerNames.size > 1 ? <ProviderIcon provider={session.provider} label={providerNames.get(session.provider) ?? session.provider} size={13} /> : null}

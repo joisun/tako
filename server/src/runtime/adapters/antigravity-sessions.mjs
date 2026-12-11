@@ -1,13 +1,17 @@
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { watch } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
 import { sessionBrowserError } from '../../session-reference.mjs'
 import { extractAgyUserText } from './antigravity.mjs'
+
+const execFileAsync = promisify(execFile)
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MESSAGE_CHAR_LIMIT = 24 * 1024
@@ -56,6 +60,8 @@ function ftsPhrase(query) {
 
 export function createAntigravitySessionAdapter({
   dataRoot = process.env.AGY_HOME ?? join(homedir(), '.gemini', 'antigravity-cli'),
+  executable = process.env.AGY_BIN || 'agy',
+  runCommand = execFileAsync,
   onChange,
 } = {}) {
   const root = resolve(dataRoot)
@@ -327,6 +333,7 @@ export function createAntigravitySessionAdapter({
       search_experimental: false,
       message_location: false,
       resume: true,
+      delete: true,
       live_presence: false,
       timeline: false,
       relations: true,
@@ -343,6 +350,20 @@ export function createAntigravitySessionAdapter({
     children,
     readSession,
     messages,
+    async deleteSessions(sessionIds) {
+      const valid = sessionIds.filter((id) => typeof id === 'string' && UUID_RE.test(id))
+      if (!valid.length) return
+      await runCommand(executable, ['conversations', 'clean', '--yes', ...valid], {
+        timeout: 30_000,
+        maxBuffer: 4 * 1024 * 1024,
+        env: { ...process.env, PATH: `${join(homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` },
+      })
+      await Promise.all(valid.map((id) => rm(join(root, 'brain', id), { recursive: true, force: true }).catch(() => {})))
+      onChange?.()
+    },
+    async deleteSession(sessionId) {
+      await this.deleteSessions([sessionId])
+    },
     close() {
       closed = true
       clearTimeout(debounceTimer)

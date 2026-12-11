@@ -57,6 +57,10 @@
 .session-provider-icon[data-provider='antigravity'] { color: #4285f4; }
 .session-sidebar-tree { padding: 4px 6px; --ui-tvc-h: 30px; --ui-tvc-indent: 14px; --ui-tvc-ink: var(--text-primary); --ui-tvc-icon: var(--text-muted); --ui-tvc-meta: var(--text-muted); --ui-tvc-faint: var(--text-muted); --ui-tvc-wash: var(--surface-2); --ui-tvc-fill: color-mix(in oklab, var(--accent) 12%, var(--surface-1)); --ui-tvc-guide: var(--border-subtle); --ui-tvc-guide-on: var(--accent-strong); --ui-tvc-focus: var(--accent-strong); }
 .session-sidebar-tree .ui-tvc__meta { display: inline-flex; align-items: center; }
+.session-batch-checkbox { flex: none; width: 14px; height: 14px; margin: 0 4px 0 0; accent-color: var(--accent-strong); cursor: pointer; }
+.session-batch-bar { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.session-delete-dialog__body { margin: 8px 0 16px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.session-delete-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; }
 .session-workspaces__footer { display: grid; justify-items: center; gap: 8px; padding: 12px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 11px; }
 .sessions-activity-panel { display: flex; min-width: 0; min-height: 0; flex-direction: column; border-right: 1px solid var(--border-subtle); }
 .session-activity-view { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }

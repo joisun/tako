@@ -17,7 +17,7 @@ const SOURCES = ['cli', 'vscode', 'appServer', 'exec']
 const MESSAGE_LIMIT = 16 * 1024
 const SEARCH_TIMEOUT_MS = 60_000
 const METADATA_READ_CONCURRENCY = 4
-const METHODS = ['initialize', 'thread/list', 'thread/read', 'thread/search', 'thread/searchOccurrences', 'thread/turns/list', 'thread/items/list', 'thread/items/read']
+const METHODS = ['initialize', 'thread/list', 'thread/read', 'thread/search', 'thread/searchOccurrences', 'thread/turns/list', 'thread/items/list', 'thread/items/read', 'thread/delete']
 
 function timestamp(value) {
   if (!Number.isFinite(value)) return null
@@ -85,7 +85,7 @@ export function createCodexSessionAdapter({
           })
           client.notify('initialized')
           client.onNotification?.(({ method }) => {
-            if (/^(thread\/(?:started|archived|unarchived|name\/updated|status\/changed)|turn\/completed)$/.test(method)) metadataPages.changed()
+            if (/^(thread\/(?:started|archived|unarchived|deleted|name\/updated|status\/changed)|turn\/completed)$/.test(method)) metadataPages.changed()
           })
           if (closed || client.closed) throw new Error('CODEX_SHARED_SERVER_CLOSED')
           return client
@@ -397,7 +397,7 @@ export function createCodexSessionAdapter({
     runtimeId: 'codex',
     storeId,
     resumeOptions: { codexHome: root },
-    capabilities: { full_text_search: true, search_experimental: true, message_location: true, resume: true, live_presence: true, timeline: true, relations: true, branch_groups: true },
+    capabilities: { full_text_search: true, search_experimental: true, message_location: true, resume: true, delete: true, live_presence: true, timeline: true, relations: true, branch_groups: true },
     async activity(options) {
       const snapshot = await status.snapshot(options)
       return { store_id: storeId, available: snapshot.available, sessions: snapshot.threads.map(session), checked_at: snapshot.checked_at }
@@ -409,6 +409,10 @@ export function createCodexSessionAdapter({
     timeline: timeIndex.timeline,
     readSession,
     messages,
+    async deleteSession(sessionId) {
+      await request('thread/delete', { threadId: sessionId })
+      metadataPages.changed()
+    },
     close() {
       closed = true
       status.close()
