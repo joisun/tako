@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { watch } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -353,12 +353,57 @@ export function createAntigravitySessionAdapter({
     async deleteSessions(sessionIds) {
       const valid = sessionIds.filter((id) => typeof id === 'string' && UUID_RE.test(id))
       if (!valid.length) return
-      await runCommand(executable, ['conversations', 'clean', '--yes', ...valid], {
-        timeout: 30_000,
-        maxBuffer: 4 * 1024 * 1024,
-        env: { ...process.env, PATH: `${join(homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` },
-      })
-      await Promise.all(valid.map((id) => rm(join(root, 'brain', id), { recursive: true, force: true }).catch(() => {})))
+      const appDirById = new Map()
+      try {
+        const db = openDb()
+        try {
+          const placeholders = valid.map(() => '?').join(',')
+          const rows = db.prepare(`SELECT conversation_id, app_data_dir FROM conversation_summaries WHERE conversation_id IN (${placeholders})`).all(...valid)
+          for (const row of rows) appDirById.set(row.conversation_id, row.app_data_dir || 'antigravity-cli')
+        } finally {
+          db.close()
+        }
+      } catch { /* fallback to cli */ }
+
+      const cliIds = valid.filter((id) => (appDirById.get(id) ?? 'antigravity-cli') === 'antigravity-cli')
+      const externalIds = valid.filter((id) => (appDirById.get(id) ?? 'antigravity-cli') !== 'antigravity-cli')
+
+      if (cliIds.length) {
+        await runCommand(executable, ['conversations', 'clean', '--yes', ...cliIds], {
+          timeout: 30_000,
+          maxBuffer: 4 * 1024 * 1024,
+          env: { ...process.env, PATH: `${join(homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` },
+        })
+        await Promise.all(cliIds.map((id) => rm(join(root, 'brain', id), { recursive: true, force: true }).catch(() => {})))
+      }
+
+      if (externalIds.length) {
+        const parentDir = dirname(root)
+        for (const id of externalIds) {
+          const appDir = appDirById.get(id)
+          if (!appDir || !/^[A-Za-z0-9._-]+$/.test(appDir)) continue
+          const extRoot = join(parentDir, appDir)
+          await Promise.all([
+            rm(join(extRoot, 'conversations', `${id}.pb`), { force: true }).catch(() => {}),
+            rm(join(extRoot, 'conversations', `${id}.db`), { force: true }).catch(() => {}),
+            rm(join(extRoot, 'conversations', `${id}.db-shm`), { force: true }).catch(() => {}),
+            rm(join(extRoot, 'conversations', `${id}.db-wal`), { force: true }).catch(() => {}),
+            rm(join(extRoot, 'brain', id), { recursive: true, force: true }).catch(() => {}),
+          ])
+        }
+        const rwDb = new DatabaseSync(dbPath)
+        try {
+          const placeholders = externalIds.map(() => '?').join(',')
+          rwDb.prepare(`DELETE FROM conversation_summaries WHERE conversation_id IN (${placeholders})`).run(...externalIds)
+          rwDb.prepare(`DELETE FROM conversation_parents WHERE conversation_id IN (${placeholders})`).run(...externalIds)
+          try {
+            rwDb.prepare(`DELETE FROM conversations_fts WHERE conversation_id IN (${placeholders})`).run(...externalIds)
+          } catch { /* FTS delete may fail on older schema */ }
+        } finally {
+          rwDb.close()
+        }
+      }
+
       onChange?.()
     },
     async deleteSession(sessionId) {
