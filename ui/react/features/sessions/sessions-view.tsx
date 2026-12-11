@@ -1,7 +1,7 @@
 import { m } from 'motion/react'
 import { transition } from '@/lib/motion'
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Folder, FolderOpen, GitBranch, List, MessagesSquare, PanelRightOpen, Pin, RefreshCw } from 'lucide-react'
+import { ChevronDown, ChevronRight, CornerDownRight, Folder, FolderOpen, GitBranch, GitFork, List, MessagesSquare, PanelRightOpen, Pin, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { SegmentedControl } from '@/components/ui/segmented-control'
@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
+import { TreeView, type TreeNode } from '@/components/ui/tree-view'
+import { ProviderIcon } from '@/components/agents/provider-icon'
 import type { DashboardApi } from '@/lib/api/dashboard-api'
 import type { BrowserSession, SessionBranchPage, SessionPage, SessionRef, SessionWorkspacePage } from '@/lib/api/types'
 import { queryKeys } from '@/lib/query/keys'
@@ -266,17 +268,45 @@ export function SessionsView({ api }: { api: DashboardApi }) {
         active: activeWorkspaces.has(group.path),
       }))
   }, [isBranch, branches.data, directories.data, directoryQuery, nativeActivity, searchHit, sessions])
-  const sidebarSessions = useMemo(() => {
-    if (!isList) return []
+  const { sidebarTreeItems, sidebarSessionMap } = useMemo(() => {
+    const map = new Map<string, BrowserSession>()
+    if (!isList) return { sidebarTreeItems: [] as TreeNode[], sidebarSessionMap: map }
     const needle = directoryQuery.trim().toLocaleLowerCase()
-    return rootSessions.filter((session) => {
-      if (!needle) return true
-      const providerLabel = providerNames.get(session.provider) ?? session.provider
-      return session.title.toLocaleLowerCase().includes(needle)
-        || (session.workspace ?? '').toLocaleLowerCase().includes(needle)
+    const treeRoots = projectSessionTree(sessions, relations)
+    const sortNodes = (list: typeof treeRoots): typeof treeRoots =>
+      [...list]
+        .sort((left, right) => (left.session && right.session ? compareSessions(left.session, right.session, statusSort) : 0))
+        .map((node) => ({ ...node, children: sortNodes(node.children) }))
+    const toTreeNode = (node: (typeof treeRoots)[number]): TreeNode | null => {
+      const s = node.session
+      if (!s) return null
+      const children = node.children.map(toTreeNode).filter((item): item is TreeNode => item !== null)
+      const providerLabel = providerNames.get(s.provider) ?? s.provider
+      const matches = !needle
+        || s.title.toLocaleLowerCase().includes(needle)
+        || (s.workspace ?? '').toLocaleLowerCase().includes(needle)
         || providerLabel.toLocaleLowerCase().includes(needle)
-    })
-  }, [isList, rootSessions, directoryQuery, providerNames])
+      if (!matches && !children.length) return null
+      const key = sessionKey(s)
+      map.set(key, s)
+      const icon = node.relation?.kind === 'fork'
+        ? <GitFork size={13} />
+        : node.relation?.kind === 'subagent' || s.is_subagent
+          ? <CornerDownRight size={13} />
+          : sessionStatusGroup(s) !== SessionStatusGroup.Unknown
+            ? <SessionActivity session={s} />
+            : undefined
+      return {
+        id: key,
+        label: s.title,
+        icon,
+        meta: providerNames.size > 1 ? <ProviderIcon provider={s.provider} label={providerLabel} size={13} /> : undefined,
+        ...(children.length ? { children } : {}),
+      }
+    }
+    const items = sortNodes(treeRoots).map(toTreeNode).filter((item): item is TreeNode => item !== null)
+    return { sidebarTreeItems: items, sidebarSessionMap: map }
+  }, [isList, sessions, relations, statusSort, directoryQuery, providerNames])
   const pickerItems = groups.flatMap(group => [
     { key: group.key, label: group.label, parent: group.label, branch: isBranch ? group.key : '', path: isBranch ? '' : group.key, child: false, isPath: !isBranch },
     ...group.children.map(child => ({ key: JSON.stringify(isBranch ? [group.key, child] : [child, group.key]), label: child, parent: group.label, branch: isBranch ? group.key : child, path: isBranch ? child : group.key, child: true, isPath: isBranch })),
@@ -414,20 +444,16 @@ export function SessionsView({ api }: { api: DashboardApi }) {
           {!isList ? <button type="button" className="session-directory" aria-pressed={!scope} onClick={() => chooseScope('')}>{isBranch ? <GitBranch /> : <FolderOpen />}<span><strong>{isBranch ? '全部分支' : '全部项目'}</strong></span></button> : null}
           <div className="session-workspaces__list" data-session-scroll key={groupMode}>
             {isList ? (
-              <ul className="session-sidebar-list" aria-label="全部会话列表">
-                {sidebarSessions.map((session) => {
-                  const key = sessionKey(session)
-                  const selected = selection && sessionKey(selection.session) === key
-                  const providerLabel = providerNames.get(session.provider) ?? session.provider
-                  return <li key={key}>
-                    <button type="button" className="session-directory" aria-pressed={Boolean(selected)} onClick={() => selectSession(session)}>
-                      <SessionActivity session={session} />
-                      <span title={session.title}><strong>{session.title}</strong></span>
-                      {providerNames.size > 1 ? <span className="session-provider-badge">{providerLabel}</span> : null}
-                    </button>
-                  </li>
-                })}
-              </ul>
+              <TreeView
+                className="session-sidebar-tree"
+                aria-label="全部会话列表"
+                items={sidebarTreeItems}
+                selected={selection ? sessionKey(selection.session) : null}
+                onSelect={(id) => {
+                  const target = sidebarSessionMap.get(id)
+                  if (target) selectSession(target)
+                }}
+              />
             ) : (
             <>
             <ul className="session-directory-tree" aria-label={isBranch ? '分支目录' : 'Workspace'}>

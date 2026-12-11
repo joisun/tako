@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Folder, UsersRound } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { SessionAgent } from '@/components/agents/session-agent'
+import { ProviderIcon } from '@/components/agents/provider-icon'
 import { Button } from '@/components/ui/button'
 import type { DashboardApi } from '@/lib/api/dashboard-api'
 import type { BrowserSession, SessionActivityPage, SessionPage, SessionRef, SessionRelation } from '@/lib/api/types'
@@ -108,7 +109,7 @@ export function SessionActivityView({ revealHit, revealRow, api, sessions, relat
           {canResume ? <SessionResumeButton api={api} session={session} /> : null}
         </div>
         <div className="session-tree__workspace-row">
-          {providerNames && providerNames.size > 1 ? <span className="session-provider-badge">{providerNames.get(session.provider) ?? session.provider}</span> : null}
+          {providerNames && providerNames.size > 1 ? <ProviderIcon provider={session.provider} label={providerNames.get(session.provider) ?? session.provider} size={13} /> : null}
           {session.branch ? <span className="session-tree__branch-meta"><SessionOrigin workspace={null} branch={session.branch} /></span> : null}
           {session.team?<span className="session-team-meta">Teams · {session.team.name}{session.team.deleted?' · 已删除':session.team.dissolved?' · 已解散':''} · {session.provider}</span>:session.workspace ? <SessionOrigin workspace={session.workspace} branch={null} /> : null}
         </div>

@@ -49,13 +49,14 @@
 .session-directory:hover { background: var(--surface-2); }
 .session-directory[aria-pressed='true'] { border-left-color: var(--accent-strong); color: var(--text-primary); background: color-mix(in oklab, var(--accent) 8%, var(--surface-1)); }
 .session-directory > svg { width: 16px; height: 16px; flex-shrink: 0; }
-.session-directory > span:not(.session-directory__count):not(.session-directory__active) { display: grid; min-width: 0; flex: 1; gap: 5px; }
+.session-directory > span:not(.session-directory__count):not(.session-directory__active):not(.session-activity):not(.session-provider-badge) { display: grid; min-width: 0; flex: 1; gap: 5px; }
 .session-directory strong { overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .session-directory small { overflow: hidden; color: var(--text-muted); direction: rtl; font-size: 11px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .session-directory__count { flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
-.session-provider-badge { flex-shrink: 0; padding: 1px 6px; border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-muted); font-size: 10px; line-height: 1.4; }
-.session-sidebar-list { margin: 0; padding: 4px 0; list-style: none; }
-.session-sidebar-list .session-directory { min-height: 36px; padding: 7px 10px; }
+.session-provider-icon { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; color: var(--text-muted); }
+.session-provider-icon[data-provider='antigravity'] { color: #4285f4; }
+.session-sidebar-tree { padding: 4px 6px; --ui-tvc-h: 30px; --ui-tvc-indent: 14px; --ui-tvc-ink: var(--text-primary); --ui-tvc-icon: var(--text-muted); --ui-tvc-meta: var(--text-muted); --ui-tvc-faint: var(--text-muted); --ui-tvc-wash: var(--surface-2); --ui-tvc-fill: color-mix(in oklab, var(--accent) 12%, var(--surface-1)); --ui-tvc-guide: var(--border-subtle); --ui-tvc-guide-on: var(--accent-strong); --ui-tvc-focus: var(--accent-strong); }
+.session-sidebar-tree .ui-tvc__meta { display: inline-flex; align-items: center; }
 .session-workspaces__footer { display: grid; justify-items: center; gap: 8px; padding: 12px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 11px; }
 .sessions-activity-panel { display: flex; min-width: 0; min-height: 0; flex-direction: column; border-right: 1px solid var(--border-subtle); }
 .session-activity-view { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
