@@ -53,6 +53,9 @@
 .session-directory strong { overflow: hidden; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .session-directory small { overflow: hidden; color: var(--text-muted); direction: rtl; font-size: 11px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .session-directory__count { flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+.session-provider-badge { flex-shrink: 0; padding: 1px 6px; border: 1px solid var(--border-subtle); border-radius: 4px; color: var(--text-muted); font-size: 10px; line-height: 1.4; }
+.session-sidebar-list { margin: 0; padding: 4px 0; list-style: none; }
+.session-sidebar-list .session-directory { min-height: 36px; padding: 7px 10px; }
 .session-workspaces__footer { display: grid; justify-items: center; gap: 8px; padding: 12px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 11px; }
 .sessions-activity-panel { display: flex; min-width: 0; min-height: 0; flex-direction: column; border-right: 1px solid var(--border-subtle); }
 .session-activity-view { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }

@@ -1,7 +1,7 @@
 import { m } from 'motion/react'
 import { transition } from '@/lib/motion'
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Folder, FolderOpen, GitBranch, MessagesSquare, PanelRightOpen, Pin, RefreshCw } from 'lucide-react'
+import { ChevronDown, ChevronRight, Folder, FolderOpen, GitBranch, List, MessagesSquare, PanelRightOpen, Pin, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { SegmentedControl } from '@/components/ui/segmented-control'
@@ -91,11 +91,18 @@ export function SessionsView({ api }: { api: DashboardApi }) {
   useEffect(() => persistSessionsGroup(groupPreference), [groupPreference])
   useEffect(() => () => readRequest.current?.abort(), [])
   const providers = useQuery({ queryKey: queryKeys.sessionProviders, queryFn: () => api.sessionProviders(), retry: false })
-  const provider = providers.data?.providers.find((item) => item.id === sourceId) ?? providers.data?.providers[0]
+  const providerList = providers.data?.providers ?? []
+  const providerNames = useMemo(() => new Map(providerList.map((item) => [item.id, item.name])), [providerList])
+  const provider = providerList.find((item) => item.id === sourceId) ?? providerList[0]
   const providerId = provider?.id ?? ''
-  const groupMode = groupPreference === 'branch' && provider?.capabilities.branch_groups ? 'branch' : 'workspace'
+  const groupMode: SessionGroupMode = groupPreference === 'list'
+    ? 'list'
+    : groupPreference === 'branch' && provider?.capabilities.branch_groups
+      ? 'branch'
+      : 'workspace'
+  const isList = groupMode === 'list'
   const isBranch = groupMode === 'branch'
-  const scope = isBranch ? branch : workspace
+  const scope = isList ? '' : isBranch ? branch : workspace
   const activity = useQuery({
     queryKey: queryKeys.sessionActivity(providerId, provider?.store_id ?? ''),
     queryFn: () => api.sessionActivity(providerId),
@@ -110,7 +117,7 @@ export function SessionsView({ api }: { api: DashboardApi }) {
     initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => api.sessionWorkspaces(providerId, { cursor: pageParam }),
     getNextPageParam: (page: SessionWorkspacePage) => page.next_cursor ?? undefined,
-    enabled: Boolean(provider) && !isBranch,
+    enabled: Boolean(provider) && !isBranch && !isList,
     retry: false,
     staleTime: 3000, refetchInterval: 15_000, refetchOnWindowFocus: true,
   })
@@ -135,6 +142,15 @@ export function SessionsView({ api }: { api: DashboardApi }) {
     gcTime: 60_000,
     staleTime: 3000, refetchInterval: 15_000, refetchOnWindowFocus: true,
   })
+  const allProviderQueries = useQueries({
+    queries: isList ? providerList.map((item) => ({
+      queryKey: [...queryKeys.sessionList(item.id, '', '', false, ''), 'flat'],
+      queryFn: () => api.sessions(item.id, { limit: 100 }),
+      retry: false,
+      staleTime: 3000,
+      refetchInterval: 15_000,
+    })) : [],
+  })
   const listedHit = searchHit && (!pinnedOnly || pinnedKeys.has(sessionKey(searchHit))) ? searchHit : null
   const revealHit = selection?.fromSearch ? listedHit : null
   const revealDirectory = useRevealSearchHit(revealHit, catalog.isPending)
@@ -143,12 +159,19 @@ export function SessionsView({ api }: { api: DashboardApi }) {
     queryKey: queryKeys.sessionRelations(hit), queryFn: () => api.sessionRelations(hit), retry: false,
   })) })
   const rootSessions = useMemo(() => {
-    const rows = (results.data?.pages ?? []).flatMap(page => page.sessions)
+    const rows = isList && !pinnedOnly
+      ? allProviderQueries.flatMap(query => query.data?.sessions ?? [])
+      : (results.data?.pages ?? []).flatMap(page => page.sessions)
     if (listedHit) rows.unshift(listedHit)
     return [...new Map(rows.map(session => [sessionKey(session), sessionWithStatus(session, nativeActivity, nativeStatuses)])).values()]
       .sort((left, right) => compareSessions(left, right, statusSort))
-  }, [listedHit, results.data, nativeActivity?.available, nativeActivity?.store_id, nativeStatuses, workspace, branch, statusSort])
-  const baseRelations = useMemo(() => [...(hitRelations?.data?.relations ?? []), ...(results.data?.pages ?? []).flatMap(page => page.relations)], [results.data, hitRelations?.data])
+  }, [isList, pinnedOnly, allProviderQueries, listedHit, results.data, nativeActivity?.available, nativeActivity?.store_id, nativeStatuses, workspace, branch, statusSort])
+  const baseRelations = useMemo(() => [
+    ...(hitRelations?.data?.relations ?? []),
+    ...(isList && !pinnedOnly
+      ? allProviderQueries.flatMap(query => query.data?.relations ?? [])
+      : (results.data?.pages ?? []).flatMap(page => page.relations)),
+  ], [isList, pinnedOnly, allProviderQueries, results.data, hitRelations?.data])
   const family = useMemo(() => collectSessionFamily(rootSessions, baseRelations, childPages, ancestors), [rootSessions, baseRelations, childPages, ancestors])
   const relations = family.relations
   const sessions = useMemo(() => family.sessions.map(session => sessionWithStatus(session, nativeActivity, nativeStatuses))
@@ -175,6 +198,20 @@ export function SessionsView({ api }: { api: DashboardApi }) {
     if (branch && !sessions.length && results.hasNextPage && !results.isFetching && !results.isError) void results.fetchNextPage()
   }, [branch, sessions.length, results.hasNextPage, results.isFetching, results.isError, results.fetchNextPage])
   const groups = useMemo(() => {
+    const childLatest = new Map<string, string>()
+    for (const session of sessions) {
+      const at = session.last_active_at ?? ''
+      if (!at) continue
+      if (session.workspace && session.branch) {
+        const wsBranchKey = `${session.workspace}\0${session.branch}`
+        if (at > (childLatest.get(wsBranchKey) ?? '')) childLatest.set(wsBranchKey, at)
+        const branchWsKey = `${session.branch}\0${session.workspace}`
+        if (at > (childLatest.get(branchWsKey) ?? '')) childLatest.set(branchWsKey, at)
+      }
+      if (session.workspace && at > (childLatest.get(`ws:${session.workspace}`) ?? '')) {
+        childLatest.set(`ws:${session.workspace}`, at)
+      }
+    }
     if (isBranch) {
       const byName = new Map<string, { name: string; ids: Set<string>; paths: Set<string>; latest: string }>()
       for (const group of (branches.data?.pages ?? []).flatMap(page => page.branches)) {
@@ -192,7 +229,17 @@ export function SessionsView({ api }: { api: DashboardApi }) {
       }
       return [...byName.values()].sort((left, right) => right.latest.localeCompare(left.latest))
         .filter(group => group.name.toLocaleLowerCase().includes(directoryQuery.toLocaleLowerCase()))
-        .map(group => ({ key: group.name, label: group.name, children: [...group.paths], count: group.ids.size, active: activeSessions.some(session => session.branch === group.name) }))
+        .map(group => ({
+          key: group.name,
+          label: group.name,
+          children: [...group.paths].sort((left, right) => {
+            const leftAt = childLatest.get(`${group.name}\0${left}`) ?? childLatest.get(`ws:${left}`) ?? ''
+            const rightAt = childLatest.get(`${group.name}\0${right}`) ?? childLatest.get(`ws:${right}`) ?? ''
+            return rightAt.localeCompare(leftAt)
+          }),
+          count: group.ids.size,
+          active: activeSessions.some(session => session.branch === group.name),
+        }))
     }
     const byPath = new Map<string, { path: string; count: number; branches: Set<string>; latest: string }>()
     for (const group of (directories.data?.pages ?? []).flatMap((page) => page.workspaces)) {
@@ -207,8 +254,29 @@ export function SessionsView({ api }: { api: DashboardApi }) {
     }
     return [...byPath.values()].sort((left, right) => right.latest.localeCompare(left.latest))
       .filter((group) => group.path.toLocaleLowerCase().includes(directoryQuery.toLocaleLowerCase()))
-      .map(group => ({ key: group.path, label: group.path, children: [...group.branches].sort(), count: group.count, active: activeWorkspaces.has(group.path) }))
-  }, [isBranch, branches.data, directories.data, directoryQuery, nativeActivity, searchHit])
+      .map(group => ({
+        key: group.path,
+        label: group.path,
+        children: [...group.branches].sort((left, right) => {
+          const leftAt = childLatest.get(`${group.path}\0${left}`) ?? ''
+          const rightAt = childLatest.get(`${group.path}\0${right}`) ?? ''
+          return rightAt.localeCompare(leftAt) || left.localeCompare(right)
+        }),
+        count: group.count,
+        active: activeWorkspaces.has(group.path),
+      }))
+  }, [isBranch, branches.data, directories.data, directoryQuery, nativeActivity, searchHit, sessions])
+  const sidebarSessions = useMemo(() => {
+    if (!isList) return []
+    const needle = directoryQuery.trim().toLocaleLowerCase()
+    return rootSessions.filter((session) => {
+      if (!needle) return true
+      const providerLabel = providerNames.get(session.provider) ?? session.provider
+      return session.title.toLocaleLowerCase().includes(needle)
+        || (session.workspace ?? '').toLocaleLowerCase().includes(needle)
+        || providerLabel.toLocaleLowerCase().includes(needle)
+    })
+  }, [isList, rootSessions, directoryQuery, providerNames])
   const pickerItems = groups.flatMap(group => [
     { key: group.key, label: group.label, parent: group.label, branch: isBranch ? group.key : '', path: isBranch ? '' : group.key, child: false, isPath: !isBranch },
     ...group.children.map(child => ({ key: JSON.stringify(isBranch ? [group.key, child] : [child, group.key]), label: child, parent: group.label, branch: isBranch ? group.key : child, path: isBranch ? child : group.key, child: true, isPath: isBranch })),
@@ -327,7 +395,7 @@ export function SessionsView({ api }: { api: DashboardApi }) {
             onSelect={selectSearchHit} />
         </div>
         <div className="sessions-toolbar__controls">
-        <Select className="session-group-picker" aria-label="侧栏分组" value={groupMode} onValueChange={key => chooseGrouping(key === 'branch' ? 'branch' : 'workspace')}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="workspace">Workspace</SelectItem><SelectItem value="branch" disabled={!provider?.capabilities.branch_groups}>Branch</SelectItem></SelectContent></Select>
+        <Select className="session-group-picker" aria-label="侧栏分组" value={groupMode} onValueChange={key => chooseGrouping(key === 'branch' ? 'branch' : key === 'list' ? 'list' : 'workspace')}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="workspace">Workspace</SelectItem><SelectItem value="branch" disabled={!provider?.capabilities.branch_groups}>Branch</SelectItem><SelectItem value="list">List</SelectItem></SelectContent></Select>
         <Select className="session-workspace-picker" aria-label={isBranch ? '筛选 Branch' : '筛选 Workspace'} value={pickerScope || '__all__'} onOpenChange={setCatalogPickerOpen} onValueChange={(key) => { const item = pickerItems.find(item => item.key === key); chooseScope(isBranch ? item?.branch ?? '' : item?.path ?? '', isBranch ? item?.path : item?.branch) }}><SelectTrigger size="sm" aria-label={isBranch ? '筛选 Branch' : '筛选 Workspace'}><SelectValue>{workspace ? <span className="session-path" title={`${branch}\n${workspace}`}><bdi dir="ltr">{workspace}</bdi></span> : undefined}</SelectValue></SelectTrigger><SelectContent className="session-scope-options"><SelectItem value="__all__">{isBranch ? '全部分支' : '全部项目'}</SelectItem>{pickerItems.map(item => <SelectItem value={item.key} key={item.key} aria-label={item.child ? `${item.parent} · ${item.label}` : item.label} className={item.child ? 'session-scope-child' : undefined}><span className={item.isPath ? 'session-path' : undefined} title={item.label}><bdi dir="ltr">{item.label}</bdi></span></SelectItem>)}</SelectContent></Select>
           {(providers.data?.providers.length ?? 0) > 1 ? (
             <Select aria-label="会话来源" value={providerId} onValueChange={(key) => { setSourceId(String(key)); chooseWorkspace('') }}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent>{providers.data?.providers.map((item) => <SelectItem value={item.id} key={item.id}>{item.name}</SelectItem>)}</SelectContent></Select>
@@ -341,10 +409,27 @@ export function SessionsView({ api }: { api: DashboardApi }) {
       {pinnedOnly && results.isError ? <p className="session-error" role="alert">无法读取 Pinned 会话：{results.error.message}</p> : null}
       {!providers.isPending && !provider ? <div className="session-state">没有已接入的会话来源</div> : null}
       <div className="sessions-layout" inert={Boolean(connectionError)} aria-busy={reading || undefined}>
-        <aside className="session-workspaces" aria-label={isBranch ? '分支分组' : '项目目录'}>
-          <div className="session-workspaces__heading"><SegmentedControl className="session-group-switch" label="侧栏分组" value={groupMode} onValueChange={chooseGrouping} options={[{ value: 'workspace', label: <><Folder />Workspace</> }, { value: 'branch', label: <><GitBranch />Branch</>, disabled: !provider?.capabilities.branch_groups }]} /><Input aria-label={isBranch ? '筛选分支名称' : '筛选项目目录'} placeholder={isBranch ? '筛选分支…' : '筛选目录…'} size="sm" value={directoryQuery} onChange={(event) => setDirectoryQuery(event.currentTarget.value)} /></div>
-          <button type="button" className="session-directory" aria-pressed={!scope} onClick={() => chooseScope('')}>{isBranch ? <GitBranch /> : <FolderOpen />}<span><strong>{isBranch ? '全部分支' : '全部项目'}</strong></span></button>
+        <aside className="session-workspaces" aria-label={isList ? '全部会话' : isBranch ? '分支分组' : '项目目录'}>
+          <div className="session-workspaces__heading"><SegmentedControl className="session-group-switch" label="侧栏分组" value={groupMode} onValueChange={chooseGrouping} options={[{ value: 'workspace', label: <><Folder />Workspace</> }, { value: 'branch', label: <><GitBranch />Branch</>, disabled: !provider?.capabilities.branch_groups }, { value: 'list', label: <><List />List</> }]} /><Input aria-label={isList ? '筛选会话' : isBranch ? '筛选分支名称' : '筛选项目目录'} placeholder={isList ? '筛选会话…' : isBranch ? '筛选分支…' : '筛选目录…'} size="sm" value={directoryQuery} onChange={(event) => setDirectoryQuery(event.currentTarget.value)} /></div>
+          {!isList ? <button type="button" className="session-directory" aria-pressed={!scope} onClick={() => chooseScope('')}>{isBranch ? <GitBranch /> : <FolderOpen />}<span><strong>{isBranch ? '全部分支' : '全部项目'}</strong></span></button> : null}
           <div className="session-workspaces__list" data-session-scroll key={groupMode}>
+            {isList ? (
+              <ul className="session-sidebar-list" aria-label="全部会话列表">
+                {sidebarSessions.map((session) => {
+                  const key = sessionKey(session)
+                  const selected = selection && sessionKey(selection.session) === key
+                  const providerLabel = providerNames.get(session.provider) ?? session.provider
+                  return <li key={key}>
+                    <button type="button" className="session-directory" aria-pressed={Boolean(selected)} onClick={() => selectSession(session)}>
+                      <SessionActivity session={session} />
+                      <span title={session.title}><strong>{session.title}</strong></span>
+                      {providerNames.size > 1 ? <span className="session-provider-badge">{providerLabel}</span> : null}
+                    </button>
+                  </li>
+                })}
+              </ul>
+            ) : (
+            <>
             <ul className="session-directory-tree" aria-label={isBranch ? '分支目录' : 'Workspace'}>
               {groups.map(group => {
                 const key = `${groupMode}:${group.key}`
@@ -366,6 +451,8 @@ export function SessionsView({ api }: { api: DashboardApi }) {
               </li>})}
             </ul>
             <AutoPager enabled={Boolean(catalog.hasNextPage) && !catalog.isError} loading={catalog.isFetching} onMore={() => catalog.fetchNextPage()} />
+            </>
+            )}
           </div>
         </aside>
         <div className="sessions-main">
@@ -391,7 +478,7 @@ export function SessionsView({ api }: { api: DashboardApi }) {
             </article>)}</div>
             {!rootSessions.length && !results.isFetching && !results.hasNextPage && !results.isError && <p className="session-state">当前范围没有已标记会话</p>}
             <AutoPager enabled={Boolean(results.hasNextPage) && !results.isError} loading={results.isFetching} onMore={() => results.fetchNextPage()} />
-          </div> : <SessionActivityView revealHit={revealHit} revealRow={revealRow} pinnedOnly={pinnedOnly} pinnedKeys={pinnedKeys} canResume={Boolean(provider?.capabilities.resume)} key={`${providerId}:${workspace}:${branch}:${pinnedOnly}`} api={api} sessions={sessions} relations={relations} relationIndex={relationIndex} knownSessions={knownSessions} onChildren={rememberChildren} ancestorState={family.missingParents.length === 0 ? 'complete' : family.missingParents.some(ref => !unavailableAncestors.has(sessionKey(ref))) ? 'pending' : 'unavailable'} activity={nativeActivity} statuses={nativeStatuses} statusSort={statusSort} selection={selection?.session ?? null} hasMore={Boolean(results.hasNextPage) && !results.isError} loadingMore={results.isFetching} onMore={() => results.fetchNextPage()}
+          </div> : <SessionActivityView flat={isList} providerNames={isList ? providerNames : undefined} revealHit={revealHit} revealRow={revealRow} pinnedOnly={pinnedOnly} pinnedKeys={pinnedKeys} canResume={Boolean(provider?.capabilities.resume)} key={`${providerId}:${groupMode}:${workspace}:${branch}:${pinnedOnly}`} api={api} sessions={sessions} relations={relations} relationIndex={relationIndex} knownSessions={knownSessions} onChildren={rememberChildren} ancestorState={family.missingParents.length === 0 ? 'complete' : family.missingParents.some(ref => !unavailableAncestors.has(sessionKey(ref))) ? 'pending' : 'unavailable'} activity={nativeActivity} statuses={nativeStatuses} statusSort={statusSort} selection={selection?.session ?? null} hasMore={!isList && Boolean(results.hasNextPage) && !results.isError} loadingMore={!isList && results.isFetching} onMore={() => results.fetchNextPage()}
             onSelect={selectSession} onLatest={session => void selectLatest(session)} onReadSession={(ref) => void onReadSession(ref)} />}
           </section>
         </div>

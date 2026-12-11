@@ -20,8 +20,8 @@ import { SessionFamilyBadges } from './session-family-badges'
 import type { SessionRelationIndex } from './session-projection'
 import { compareSessions, sessionStatusGroup, sessionWithStatus, type SessionStatusGroup } from './session-status'
 
-export function SessionActivityView({ revealHit, revealRow, api, sessions, relations, relationIndex, knownSessions, onChildren, canResume = true, ancestorState = 'complete', activity, statuses, statusSort, selection, onSelect, onLatest, onReadSession, hasMore = false, loadingMore = false, onMore = () => {}, pinnedOnly = false, pinnedKeys }: {
-  pinnedOnly?: boolean; pinnedKeys?: Set<string>
+export function SessionActivityView({ revealHit, revealRow, api, sessions, relations, relationIndex, knownSessions, onChildren, canResume = true, ancestorState = 'complete', activity, statuses, statusSort, selection, onSelect, onLatest, onReadSession, hasMore = false, loadingMore = false, onMore = () => {}, pinnedOnly = false, pinnedKeys, flat = false, providerNames }: {
+  pinnedOnly?: boolean; pinnedKeys?: Set<string>; flat?: boolean; providerNames?: Map<string, string>
   api: DashboardApi; canResume?: boolean; sessions: BrowserSession[]; relations: SessionRelation[]; ancestorState?: 'pending' | 'unavailable' | 'complete'; relationIndex: SessionRelationIndex; knownSessions: Map<string, BrowserSession>; onChildren: (key: string, pages: SessionPage[]) => void; activity?: SessionActivityPage; statuses: Map<string, BrowserSession>; statusSort: SessionStatusGroup | null
   revealHit: BrowserSession | null
   revealRow: (row: HTMLElement | null) => void
@@ -108,6 +108,7 @@ export function SessionActivityView({ revealHit, revealRow, api, sessions, relat
           {canResume ? <SessionResumeButton api={api} session={session} /> : null}
         </div>
         <div className="session-tree__workspace-row">
+          {providerNames && providerNames.size > 1 ? <span className="session-provider-badge">{providerNames.get(session.provider) ?? session.provider}</span> : null}
           {session.branch ? <span className="session-tree__branch-meta"><SessionOrigin workspace={null} branch={session.branch} /></span> : null}
           {session.team?<span className="session-team-meta">Teams · {session.team.name}{session.team.deleted?' · 已删除':session.team.dissolved?' · 已解散':''} · {session.provider}</span>:session.workspace ? <SessionOrigin workspace={session.workspace} branch={null} /> : null}
         </div>
@@ -123,7 +124,11 @@ export function SessionActivityView({ revealHit, revealRow, api, sessions, relat
         <div className="session-tree__group">搜索命中</div>
         {renderNode({ key: sessionKey(revealHit), ref: revealHit, session: revealHit, relation: null, conflict: false, children: [] }, 0)}
       </div> : null}
-      {[...groups.entries()].map(([path,nodes])=>{
+      {flat ? (
+        <div className="session-tree__workspace session-tree__workspace--flat">
+          {roots.map((node, index) => renderNode(node, 0, index === roots.length - 1))}
+        </div>
+      ) : [...groups.entries()].map(([path,nodes])=>{
         const team=nodes[0]?.session?.team,closed=team&&collapsedTeams.has(path)
         return <div key={path} className="session-tree__workspace" data-team={team?.id}>
           {team?<button className="session-tree__group session-team-group" type="button" aria-expanded={!closed} onClick={()=>setCollapsedTeams(current=>{const next=new Set(current);if(next.has(path))next.delete(path);else next.add(path);return next})}>{closed?<ChevronRight/>:<ChevronDown/>}<UsersRound/><span>{team.name}</span><small>{nodes.length}</small></button>:<div className="session-tree__group"><Folder/><span className="session-path" title={path}><bdi dir="ltr">{path||'目录未知 / 父会话未载入'}</bdi></span><small>{nodes.length}</small></div>}

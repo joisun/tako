@@ -256,7 +256,7 @@ export function createCodexSessionAdapter({
       const group = groups.get(row.workspace) ?? { path: row.workspace, observed_count: 0, branch_names: [], last_active_at: row.last_active_at }
       group.observed_count += 1
       if (row.branch && !group.branch_names.includes(row.branch)) group.branch_names.push(row.branch)
-      if (String(row.last_active_at) > String(group.last_active_at)) group.last_active_at = row.last_active_at
+      if (row.last_active_at && (!group.last_active_at || row.last_active_at > group.last_active_at)) group.last_active_at = row.last_active_at
       groups.set(row.workspace, group)
     }
     return { workspaces: [...groups.values()], next_cursor: page.next_cursor }
@@ -271,7 +271,7 @@ export function createCodexSessionAdapter({
       group.observed_count += 1
       if (row.workspace && !group.workspace_paths.includes(row.workspace)) group.workspace_paths.push(row.workspace)
       group.session_ids.push(row.session_id)
-      if (String(row.last_active_at) > String(group.last_active_at)) group.last_active_at = row.last_active_at
+      if (row.last_active_at && (!group.last_active_at || row.last_active_at > group.last_active_at)) group.last_active_at = row.last_active_at
       groups.set(row.branch, group)
     }
     return { branches: [...groups.values()], next_cursor: page.next_cursor }

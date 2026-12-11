@@ -1,10 +1,11 @@
 export type DashboardView = 'actions' | 'sessions' | 'teams'
-export type SessionGroupMode = 'workspace' | 'branch'
+export type SessionGroupMode = 'workspace' | 'branch' | 'list'
 const SESSIONS_GROUP_KEY = 'tako.sessions-group'
 
 export function readSessionsGroup(location = window.location): SessionGroupMode {
   const group = new URLSearchParams(location.search).get('group') ?? window.localStorage.getItem(SESSIONS_GROUP_KEY)
-  return group === 'branch' ? 'branch' : 'workspace'
+  if (group === 'branch' || group === 'list') return group
+  return 'workspace'
 }
 
 export function persistSessionsGroup(group: SessionGroupMode) {
