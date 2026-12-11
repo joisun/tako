@@ -328,7 +328,7 @@
 .session-tree__toggle svg { width: 13px; height: 13px; }
 .session-tree__title { display: block; min-width: 48px; flex: 1; overflow: hidden; padding: 0; border: 0; color: var(--text-primary); background: transparent; text-align: left; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 550; line-height: 1.5; cursor: pointer; }
 .session-tree__title-row > .session-tree__title::after { position: absolute; z-index: 1; inset: 0; border-radius: 6px; content: ''; }
-.session-tree__title-row > :is(.session-tree__toggle-slot, .session-family, .session-pin, .session-row-resume) { position: relative; z-index: 2; }
+.session-tree__title-row > :is(.session-tree__toggle-slot, .session-family, .session-pin, .session-row-resume, .session-row-delete, .session-batch-checkbox) { position: relative; z-index: 2; }
 .session-tree__title:focus-visible, .session-tree__toggle:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 .session-tree__workspace-row { display: flex; min-width: 0; align-items: center; gap: 10px; padding-left: 20px; color: var(--text-secondary); }
 .session-tree__workspace-row > .session-origin { min-width: 0; max-width: none; flex: 1; justify-content: flex-start; margin: 0; }

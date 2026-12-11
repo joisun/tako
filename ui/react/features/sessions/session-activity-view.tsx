@@ -122,6 +122,7 @@ export function SessionActivityView({ revealHit, revealRow, api, sessions, relat
           {canResume ? <SessionResumeButton api={api} session={session} /> : null}
           {!batchMode && canDelete && onDeleteSession ? (
             <Button
+              className="session-row-delete"
               aria-label={`删除会话 ${session.title}`}
               title={session.state === 'active' ? '运行中的会话不可删除' : pinnedKeys?.has(node.key) ? '已 Pin 的会话受保护，请先取消 Pin' : '永久删除会话及本地文件'}
               disabled={session.state === 'active' || Boolean(pinnedKeys?.has(node.key))}
