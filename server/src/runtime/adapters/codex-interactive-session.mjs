@@ -402,6 +402,7 @@ function createSession({
     unsubscribeClosed()
     const completed = {
       ...result,
+      ...(turnMayBeRunning && turnId ? { pending_turn_id: turnId } : {}),
       ...((result.execution_stopped === false || turnMayBeRunning || turnRequestPending) ? { execution_stopped: false } : {}),
       ...(formalMessages.size?{formal_messages:[...formalMessages.values()]}:{}),...(hookMessages.size?{hook_messages:[...hookMessages.values()]}:{}),
       session_id: threadId ?? result.session_id,

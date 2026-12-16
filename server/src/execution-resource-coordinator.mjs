@@ -1,4 +1,5 @@
 import { realpath } from 'node:fs/promises'
+import { uptime } from 'node:os'
 import { relative, isAbsolute, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -21,6 +22,10 @@ export function createExecutionResourceCoordinator({ database, isAlive = process
 
   if (!database.prepare('PRAGMA table_info(execution_resources)').all().some(row=>row.name==='access')) database.exec("ALTER TABLE execution_resources ADD COLUMN access TEXT NOT NULL DEFAULT 'write'")
 
+  if (!database.prepare('PRAGMA table_info(execution_resources)').all().some(row => row.name === 'pending_turn_id')) {
+    database.exec('ALTER TABLE execution_resources ADD COLUMN pending_turn_id TEXT')
+  }
+
   function acquire({ owner, runId, workspace, workspaces = [workspace], access = 'write', onBlocked }) {
     database.exec('BEGIN IMMEDIATE')
     try {
@@ -38,9 +43,9 @@ export function createExecutionResourceCoordinator({ database, isAlive = process
     } catch (error) { try { database.exec('ROLLBACK') } catch {}; throw error }
     return {
       spawned(pid) { database.prepare('UPDATE execution_resources SET pid=? WHERE owner=? AND run_id=?').run(pid, owner, runId) },
-      async releaseWhenExited(pid, { executionStopped = true } = {}) {
+      async releaseWhenExited(pid, { executionStopped = true, pendingTurnId = null } = {}) {
         if (!executionStopped) {
-          database.prepare("UPDATE execution_resources SET state='unknown' WHERE owner=? AND run_id=?").run(owner, runId)
+          database.prepare("UPDATE execution_resources SET state='unknown', pending_turn_id=? WHERE owner=? AND run_id=?").run(pendingTurnId, owner, runId)
           return false
         }
         // Allow the owned runtime's asynchronous shutdown to reap its child.
@@ -94,4 +99,46 @@ function overlaps(a, b) {
     return child === '' || (!isAbsolute(child) && child !== '..' && !child.startsWith(`..${sep}`))
   }
   return contains(a, b) || contains(b, a)
+}
+
+const RECHECK_MS = 2_000
+
+export function watchActionResources({ database, hasTurnStopped, isAlive = processExists }) {
+  // A terminal record from an earlier system boot cannot have a surviving local writer.
+  const bootTime = Date.now() - Math.ceil(uptime()) * 1000
+  const unknown = database.prepare(`
+    SELECT DISTINCT r.run_id, r.pid, r.pending_turn_id, s.session_id, s.runtime_id, s.finished_at
+    FROM execution_resources r JOIN scheduled_runs s ON s.id = r.run_id
+    WHERE r.owner = 'schedule' AND r.state = 'unknown'
+  `)
+  const release = database.prepare("DELETE FROM execution_resources WHERE owner='schedule' AND state='unknown' AND run_id=?")
+  const checking = new Set()
+  let closed = false
+
+  async function checkTurn(row) {
+    checking.add(row.run_id)
+    let stopped
+    try {
+      stopped = await hasTurnStopped(row.session_id, row.pending_turn_id)
+    } catch {
+      // A disconnected shared server cannot confirm that the writer has stopped.
+      return
+    } finally { checking.delete(row.run_id) }
+    if (stopped && !closed) release.run(row.run_id)
+  }
+
+  function check() {
+    for (const row of unknown.all()) {
+      if (Date.parse(row.finished_at) < bootTime || (row.pid && !isAlive(row.pid))) {
+        release.run(row.run_id)
+      } else if (!row.pid && row.runtime_id === 'codex' && row.session_id && row.pending_turn_id && !checking.has(row.run_id)) {
+        void checkTurn(row)
+      }
+    }
+  }
+
+  check()
+  const timer = setInterval(check, RECHECK_MS)
+  timer.unref()
+  return () => { closed = true; clearInterval(timer) }
 }

@@ -173,6 +173,8 @@ queued → running → succeeded | failed | timed_out | canceled | interrupted
 8. Dashboard 通过 Run-specific SSE 更新；active Turn 可以追加指令或停止；terminal Run 的历史对话由 runtime adapter 使用可信 Run ID 和 session ID 从 CLI-owned session 按需读取；
 9. 需要继续工作时，terminal Run 可以从可信 snapshot 召回 session。
 
+如果 Action 显示“等待确认旧执行已退出”，说明上一次执行可能仍在写入同一目录。Tako 每 2 秒检查一次，确认独立进程已退出或 Codex 对应轮次已结束时自动解锁。服务启动时也会清理本次系统开机前已结束的 Action 留下的锁。如果缺少轮次 ID 且无法确认旧执行已停止，目录会继续保留锁。取消正在排队的任务不会解除旧锁。
+
 点击 Run「产出文件」中的文件名，会在浏览器新标签页访问由 tako 提供的临时文件预览，macOS 和 Linux 均支持，也可从另一台电脑访问服务器产物。HTML 可直接运行，并加载产物所在目录内的相对 CSS、JS、图片和数据资源；未识别的入口文件类型按下载处理。macOS 另保留「系统打开」，使用服务所在机器的默认应用打开文件。
 
 预览入口必须是该 Run 在 workspace 内记录的、仍存在的普通文件，临时链接有效期30分钟；过期或服务重启后，从运行记录重新点击文件名即可。资源限定在入口文件所在目录，不提供目录列表，拒绝隐藏文件、目录越界和符号链接逃逸；以 `/` 开头的站点根路径不会自动改写，需要产物使用目录内的相对资源路径。HTML 使用独立的沙箱来源，允许脚本交互，不授予 Dashboard 的存储或 API 权限。预览实时读取磁盘文件，不保存产物副本；同名文件被后续任务更新后，旧 Run 的入口也会读取更新后的内容。已删除的文件不可点击，文件缺失或过期会显示原因。

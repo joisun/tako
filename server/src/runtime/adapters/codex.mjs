@@ -93,6 +93,24 @@ export function createCodexRuntimeDefinition({
       }),
     }),
     createInteractiveSession: (input) => sessions.create(input),
+    async hasTurnStopped(threadId, turnId) {
+      const client = connect()
+      try {
+        await initialized(client)
+        const seen = new Set()
+        let cursor = null
+        do {
+          seen.add(cursor)
+          const page = await client.request('thread/turns/list', {
+            threadId, cursor, limit: 100, sortDirection: 'desc', itemsView: 'summary',
+          })
+          const turn = page.data.find(item => item.id === turnId)
+          if (turn) return ['completed', 'failed', 'interrupted'].includes(turn.status)
+          cursor = page.nextCursor
+        } while (cursor && !seen.has(cursor))
+        return false
+      } finally { client.close() }
+    },
     async readConversation({ launch, run }) {
       const threadId = run?.session_id
       const workspace = run?.snapshot?.workspace

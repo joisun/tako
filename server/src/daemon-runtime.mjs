@@ -4,7 +4,7 @@ import { createAgentMarketplace } from './agent-marketplace/service.mjs'
 import { createTeamPartTiming } from './team-part-timing.mjs'
 import { createAgentCatalog } from './agent-catalog.mjs'
 import { createExecutionDatabase } from './execution-database.mjs'
-import { createExecutionResourceCoordinator } from './execution-resource-coordinator.mjs'
+import { createExecutionResourceCoordinator, watchActionResources } from './execution-resource-coordinator.mjs'
 import { createAgentExecution } from './agent-execution.mjs'
 import { createCollaborationStore } from './collaboration/store.mjs'
 import { createCollaborationRuntime } from './collaboration-runtime.mjs'
@@ -161,6 +161,7 @@ export async function startDaemon({
     count: 0,
   }
   let executionDatabase = null
+  let stopResourceChecks = null
   let guidedTeams = null
   let marketplace = null
   let collaboration = null
@@ -246,6 +247,7 @@ export async function startDaemon({
   async function closeScheduler() {
     if (schedulerClosed) return
     schedulerClosed = true
+    stopResourceChecks?.()
     try {
       await schedulerClock?.close()
       await guidedTeams?.close()
@@ -293,6 +295,10 @@ export async function startDaemon({
       executionDatabase = createExecutionDatabase(schedulePaths.databasePath)
       const resources = createExecutionResourceCoordinator({ database: executionDatabase })
       resources.recover()
+      stopResourceChecks = watchActionResources({
+        database: executionDatabase,
+        hasTurnStopped: (threadId, turnId) => runtimeRegistry.get('codex').hasTurnStopped(threadId, turnId),
+      })
       schedulerStore = createRunLedger({
         database: executionDatabase,
         databasePath: schedulePaths.databasePath,

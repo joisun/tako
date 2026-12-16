@@ -92,6 +92,7 @@ export function createRunService({
     let lease = null
     let pid = null
     let executionStopped = true
+    let pendingTurnId = null
     try {
       let queued = runStore.get(runId)
       if (queued.status !== 'queued') return
@@ -148,6 +149,7 @@ export function createRunService({
         },
       })
       executionStopped = resultFromAgent.execution_stopped
+      pendingTurnId = resultFromAgent.pending_turn_id ?? null
       let result = resultFromAgent
 
       const workspaceAfter = await safeWorkspaceSnapshot(queued.snapshot.workspace)
@@ -199,7 +201,7 @@ export function createRunService({
       } catch {}
     } finally {
       await logs?.close().catch(() => {})
-      await lease?.releaseWhenExited(pid, { executionStopped })
+      await lease?.releaseWhenExited(pid, { executionStopped, pendingTurnId })
     }
   }
 
