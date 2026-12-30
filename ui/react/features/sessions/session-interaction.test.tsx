@@ -7,6 +7,7 @@ import { LazyMotion, domMax } from 'motion/react'
 
 import { createDashboardApi, DashboardApiError, type DashboardApi } from '@/lib/api/dashboard-api'
 import type { BrowserSession, SessionFilters, SessionMessagesPage, SessionTimeline } from '@/lib/api/types'
+import { SessionSearch } from './session-search'
 import { SessionDetail } from './session-detail'
 import { SessionDensity } from './session-density'
 import { SessionsView } from './sessions-view'
@@ -662,7 +663,7 @@ test('status precedes titles, branch shares the workspace row and accurate time 
   await waitFor(() => expect(document.querySelector('.session-detail__subtitle')).toHaveTextContent('–'))
   expect(document.querySelector('.session-detail__subtitle time:first-child')).toHaveAttribute('datetime', session.created_at!)
   expect(document.querySelector('.session-detail__subtitle time:last-child')).toHaveAttribute('datetime', secondAt)
-  expect(document.querySelector('.session-tree__row time')).toBeNull()
+  expect(document.querySelector('.session-tree__row time')).toHaveAttribute('datetime', session.last_active_at!)
   expect(document.querySelector('.session-tree__title-row .session-origin')).toBeNull()
   expect(document.querySelector('.session-tree__workspace-row .session-origin__branch')).toHaveTextContent('main')
   expect(document.querySelector('.session-detail__title h2')).toHaveTextContent('父会话')
@@ -696,4 +697,135 @@ test('a fork listed before its source loads that source and renders once beneath
   expect(screen.getAllByRole('button', { name: '先返回的 Fork' })).toHaveLength(1)
   await userEvent.click(screen.getByRole('button', { name: '折叠 父会话' }))
   expect(screen.queryByRole('button', { name: '先返回的 Fork' })).not.toBeInTheDocument()
+})
+
+test('global search prioritizes the exact session ID and opens it without a body search', async () => {
+  const { api, wrap } = fixture()
+  const id = '019fcfae-8d5b-7640-aec8-83a114810589'
+  const exact = { ...session, session_id: id, title: '原会话' }
+  api.readSession.mockResolvedValue({ session: exact })
+  api.sessions.mockResolvedValue({ sessions: [session, exact], relations: [], next_cursor: null, search_scope: 'messages', scanned_count: 2 })
+  const select = vi.fn()
+  render(wrap(<SessionSearch api={api} provider="codex" storeId="store" enabled activity={undefined} statuses={new Map()} onSelect={select} />))
+  const input = screen.getByRole('combobox')
+  await userEvent.click(input)
+  fireEvent.change(input, { target: { value: id.toUpperCase() } })
+  await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(2))
+  const first = screen.getAllByRole('option')[0]
+  expect(first).toHaveTextContent('原会话')
+  expect(api.readSession).toHaveBeenCalledWith({ provider: 'codex', store_id: 'store', session_id: id }, expect.any(AbortSignal))
+  await userEvent.click(first)
+  expect(select).toHaveBeenCalledWith(expect.objectContaining({ session_id: id }), '')
+})
+
+test.each(['workspace', 'branch'] as const)('global search reveals an unloaded child in the %s sidebar and the session tree', async mode => {
+  const { api: base, wrap } = fixture()
+  const hit = { ...session, title: '旧的核对任务', session_id: 'old-child', workspace: '/archive', branch: 'review', native_parent: session }
+  const api = { ...base, sessionProviders: async () => ({ providers: [{ id: 'codex', name: 'Codex', store_id: 'store', capabilities: { full_text_search: true, search_experimental: false, message_location: true, resume: false, branch_groups: true } }] }),
+    sessionBranches: async () => ({ branches: [], next_cursor: null }),
+    sessionPins: async () => ({ pins: [] }), pinnedSessions: async () => ({ sessions: [], relations: [], scanned_count: 0, search_scope: null, next_cursor: null }),
+  }
+  api.sessions.mockImplementation(async (_provider, filters) => ({
+    sessions: filters.query ? [hit] : filters.workspace ? [] : [session], relations: [], search_scope: null, scanned_count: 1, next_cursor: null,
+  }))
+  render(wrap(<SessionsView api={api} />))
+  if (mode === 'branch') await userEvent.click(await screen.findByRole('button', { name: 'Branch' }))
+  const sidebar = screen.getByRole('complementary', { name: mode === 'branch' ? '分支分组' : '项目目录' })
+  fireEvent.change(within(sidebar).getByRole('textbox'), { target: { value: '不相关目录' } })
+  await userEvent.click(screen.getByRole('button', { name: 'Pinned 0' }))
+  const search = screen.getByRole('combobox', { name: '搜索会话内容或完整 ID' })
+  await userEvent.click(search)
+  fireEvent.change(search, { target: { value: '退款' } })
+  await userEvent.click(await screen.findByRole('option', { name: /旧的核对任务/ }))
+  expect(within(sidebar).getByRole('textbox')).toHaveValue('')
+  expect(within(sidebar).getByRole('button', { name: mode === 'branch' ? '/archive' : 'review' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: 'Pinned 0' })).toHaveAttribute('aria-pressed', 'false')
+  const list = within(screen.getByRole('region', { name: '会话列表' }))
+  const row = await list.findByRole('button', { name: hit.title })
+  expect(row).toHaveAttribute('aria-pressed', 'true')
+  expect(row.closest('[data-depth]')).toHaveAttribute('data-depth', '1')
+  expect(api.sessions).toHaveBeenCalledWith('codex', expect.objectContaining({ workspace: '/archive', branch: 'review' }))
+  await waitFor(() => expect(api.sessionMessages).toHaveBeenCalledWith(expect.objectContaining({ session_id: hit.session_id }), expect.objectContaining({ query: '退款' }), expect.any(AbortSignal)))
+  window.history.replaceState(null, '', '/')
+  localStorage.removeItem('tako.sessions-group')
+})
+
+test('summary is the second detail tab, preserves drafts on tab switches and writes only on save', async () => {
+  const { api: base, wrap } = fixture()
+  const note = { goal: '查退款', completed: '收到报表', current: '查金额', blockers: '', todo: '核对' }
+  const record = { status: 'ready' as const, generated_at: null, error: null, note }
+  const api = { ...base, sessionSummary: async () => ({ summary: record }),
+    generateSessionSummary: vi.fn<DashboardApi['generateSessionSummary']>(),
+    saveSessionSummary: vi.fn<DashboardApi['saveSessionSummary']>(async (_, updated) => ({ summary: { ...record, note: updated } })),
+  }
+  render(wrap(<SessionDetail api={api} session={session} query="" onBack={() => {}} onLoadTimeline={() => {}} onReadSession={() => {}} />))
+  const [conversation, summary] = screen.getAllByRole('tab')
+  expect(conversation).toHaveTextContent('对话')
+  expect(conversation).toHaveAttribute('aria-selected', 'true')
+  expect(summary).toHaveTextContent('摘要')
+  await userEvent.click(summary)
+  await userEvent.click(await screen.findByRole('button', { name: '编辑摘要' }))
+  const todo = screen.getByRole('textbox', { name: '待办' })
+  fireEvent.change(todo, { target: { value: '核对最后一笔' } })
+  await userEvent.click(conversation)
+  await userEvent.click(summary)
+  expect(todo).toHaveValue('核对最后一笔')
+  await userEvent.click(screen.getByRole('button', { name: '保存摘要' }))
+  expect(await screen.findByText('核对最后一笔')).toBeVisible()
+  expect(api.saveSessionSummary).toHaveBeenCalledWith(session, { ...note, todo: '核对最后一笔' }, note)
+  expect(api.generateSessionSummary).not.toHaveBeenCalled()
+})
+
+test('List mode merges all runtimes in strict descending last_active_at order and nests children in TreeView', async () => {
+  const { api: base, wrap } = fixture()
+  const codexOld: BrowserSession = { ...session, provider: 'codex', session_id: 'c-old', title: 'Codex 旧会话', workspace: '/ws-a', last_active_at: '2026-12-10T08:00:00Z' }
+  const codexNew: BrowserSession = { ...session, provider: 'codex', session_id: 'c-new', title: 'Codex 最新会话', workspace: '/ws-a', last_active_at: '2026-12-10T10:00:00Z' }
+  const codexFork: BrowserSession = { ...session, provider: 'codex', session_id: 'c-fork', title: 'Codex Fork 子会话', workspace: '/ws-a', last_active_at: '2026-12-10T09:30:00Z', forked_from: { provider: 'codex', store_id: 'store', session_id: 'c-new' } }
+  const agyMid: BrowserSession = { ...session, provider: 'antigravity', store_id: 'agy-store', session_id: 'a-mid', title: 'Antigravity 中间会话', workspace: '/ws-b', last_active_at: '2026-12-10T09:00:00Z' }
+  const api = {
+    ...base,
+    sessionProviders: async () => ({
+      providers: [
+        { id: 'codex', name: 'Codex', store_id: 'store', capabilities: { full_text_search: true, search_experimental: false, message_location: true, resume: true, branch_groups: true } },
+        { id: 'antigravity', name: 'Antigravity', store_id: 'agy-store', capabilities: { full_text_search: true, search_experimental: false, message_location: false, resume: true, branch_groups: false } },
+      ],
+    }),
+    sessions: vi.fn<DashboardApi['sessions']>(async (provider) => ({
+      sessions: provider === 'antigravity' ? [agyMid] : [codexNew, codexFork, codexOld],
+      relations: [],
+      next_cursor: null,
+      search_scope: null,
+      scanned_count: 3,
+    })),
+  }
+  render(wrap(<SessionsView api={api} />))
+  await userEvent.click(await screen.findByRole('button', { name: 'List' }))
+  const sidebarTree = await screen.findByRole('tree', { name: '全部会话列表' })
+  const rootItems = within(sidebarTree).getAllByRole('treeitem').filter((el) => el.getAttribute('aria-level') === '1')
+  expect(rootItems.map((el) => el.querySelector('.ui-tvc__label')?.textContent)).toEqual(['Codex 最新会话', 'Antigravity 中间会话', 'Codex 旧会话'])
+  expect(rootItems[0]).toHaveAttribute('aria-expanded', 'false')
+  await userEvent.click(rootItems[0].querySelector('.ui-tvc__chev')!)
+  expect(rootItems[0]).toHaveAttribute('aria-expanded', 'true')
+  expect(within(sidebarTree).getByText('Codex Fork 子会话')).toBeInTheDocument()
+  const mainTitles = [...document.querySelectorAll('.session-tree__workspace--flat .session-tree__title')].map((el) => el.textContent)
+  expect(mainTitles).toEqual(['Codex 最新会话', 'Antigravity 中间会话', 'Codex 旧会话'])
+  window.history.replaceState(null, '', '/')
+  localStorage.removeItem('tako.sessions-group')
+})
+
+test('single and batch session delete confirms and invokes api.deleteSessions', async () => {
+  const { api: base, wrap } = fixture()
+  const deleteSpy = vi.fn<DashboardApi['deleteSessions']>(async (targets) => ({ deleted: targets, skipped: [], failed: [] }))
+  const api = {
+    ...base,
+    sessionProviders: async () => ({
+      providers: [{ id: 'codex', name: 'Codex', store_id: 'store', capabilities: { full_text_search: true, search_experimental: false, message_location: true, resume: true, delete: true } }],
+    }),
+    sessions: async () => ({ sessions: [session], relations: [], next_cursor: null, search_scope: null, scanned_count: 1 }),
+    deleteSessions: deleteSpy,
+  }
+  render(wrap(<SessionsView api={api} />))
+  await userEvent.click(await screen.findByRole('button', { name: `删除会话 ${session.title}` }))
+  await userEvent.click(await screen.findByRole('button', { name: '确认删除' }))
+  await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith([expect.objectContaining({ session_id: session.session_id })]))
 })
