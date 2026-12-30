@@ -383,6 +383,7 @@ test('Sessions search and history report unsupported methods instead of spawning
   const f = await fakeServer(t, (message, socket) => {
     if (!Object.hasOwn(message, 'id')) return
     if (message.method === 'initialize') return reply(socket, message.id, {})
+    if (message.method === 'thread/list') return reply(socket, message.id, { data: [thread], nextCursor: null })
     if (message.method === 'thread/read') return reply(socket, message.id, { thread })
     socket.send(JSON.stringify({ id: message.id, error: { code: -32601, message: 'unsupported' } }))
   })
@@ -400,6 +401,7 @@ test('canceling or timing out a search disconnects only that socket and preserve
   const f = await fakeServer(t, (message, socket) => {
     if (!Object.hasOwn(message, 'id')) return
     if (message.method === 'initialize') return reply(socket, message.id, {})
+    if (message.method === 'thread/list') return reply(socket, message.id, { data: [thread], nextCursor: null })
     if (message.method === 'thread/search') { searching(); return }
     reply(socket, message.id, { thread })
   })
@@ -445,4 +447,39 @@ test('Sessions keeps its read socket past the old 45-second idle limit and close
   waiting.close()
   await result
   assert.equal(f.server.listening, true)
+})
+
+test('a stalled file-search metadata read cannot outlive cancellation or the HTTP search deadline', async t => {
+  const root = await mkdtemp('/tmp/tako-search-deadline-')
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await mkdir(join(root, 'sessions'))
+  const pending = Promise.withResolvers()
+  let reads = 0
+  const adapter = createCodexSessionAdapter({ dataRoot: root, createClient: () => ({
+    started: Promise.resolve(), notify() {}, close() {},
+    async request(method) {
+      if (method === 'initialize') return {}
+      if (method === 'thread/read') return { thread }
+      assert.equal(method, 'thread/list')
+      reads++
+      return pending.promise
+    },
+  }) })
+  t.after(() => adapter.close())
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const filters = { ...listInput, query: 'needle' }
+  const controller = new AbortController()
+  const cancelled = assert.rejects(adapter.list(filters, { signal: controller.signal }), { name: 'AbortError' })
+  await settle()
+  controller.abort()
+  await cancelled
+  const timeout = assert.rejects(adapter.list(filters), { statusCode: 504, code: 'SESSION_BROWSER_SEARCH_FAILED' })
+  await settle()
+  assert.equal(reads, 2)
+  t.mock.timers.tick(60_000)
+  await timeout
+  assert.equal((await adapter.readSession('native')).session_id, 'native')
+  pending.resolve({ data: [thread], nextCursor: 'another-page' })
+  await settle()
+  assert.equal(reads, 2)
 })
