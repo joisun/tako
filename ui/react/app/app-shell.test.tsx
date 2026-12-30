@@ -135,6 +135,20 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals())
 
+test('the header switches the entire dashboard palette and remembers the choice', async () => {
+  renderApp()
+  const root = document.documentElement
+  await userEvent.click(screen.getByRole('button', { name: '切换到浅色模式' }))
+  expect(root.dataset.mode).toBe('light')
+  expect(root).not.toHaveClass('dark')
+  expect(localStorage.getItem('tako.theme')).toBe('light')
+  await userEvent.click(screen.getByRole('button', { name: 'Actions' }))
+  await userEvent.click(screen.getByRole('button', { name: '切换到深色模式' }))
+  expect(root.dataset.mode).toBe('dark')
+  expect(root).toHaveClass('dark')
+  expect(localStorage.getItem('tako.theme')).toBe('dark')
+})
+
 test('only Sessions and Scheduled remain and old Tasks URLs open activity', async () => {
   window.history.replaceState(null, '', '/?view=tasks')
   const api = dashboardApi()
