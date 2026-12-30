@@ -180,3 +180,26 @@ test('a Run without a Session ID offers neither opening action and does not quer
   expect(screen.queryByRole('button', { name: 'Fork 此 Session' })).not.toBeInTheDocument()
   expect(opening).not.toHaveBeenCalled()
 })
+
+test('continues an ended session from the drawer and keeps the same message on retry', async () => {
+  const { api } = setup({ local: false })
+  const send = vi.spyOn(api, 'followUpRun').mockRejectedValueOnce(new Error('连接中断'))
+    .mockResolvedValueOnce({ delivery: { status: 'accepted' } })
+  const input = screen.getByRole('textbox', { name: '继续会话' })
+  fireEvent.change(input, { target: { value: '继续解释' } })
+  fireEvent.click(screen.getByRole('button', { name: '发送' }))
+  expect(await screen.findByText('连接中断')).toBeInTheDocument()
+  expect(input).toHaveValue('继续解释')
+  fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true })
+  expect(await screen.findByText('消息已交给原会话')).toBeInTheDocument()
+  expect(send.mock.calls[0]).toEqual([run.id, '继续解释', expect.any(String)])
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+})
+
+test('ended run renders a Rerun button and triggers api.rerunRun', async () => {
+  const { api } = setup({ local: false })
+  const rerunSpy = vi.spyOn(api, 'rerunRun').mockResolvedValue({ run: { ...run, id: 'run-new', status: 'queued' } })
+  const button = screen.getByRole('button', { name: 'Rerun' })
+  fireEvent.click(button)
+  await waitFor(() => expect(rerunSpy).toHaveBeenCalledWith(run.id))
+})

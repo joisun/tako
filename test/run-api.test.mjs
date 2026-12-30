@@ -46,6 +46,10 @@ async function fixture() {
       calls.push(['steer', id, input])
       return { accepted: true, run_id: id, turn_revision: input.expected_turn_revision }
     },
+    followUp: async (id, messaging, input) => {
+      calls.push(['followup', id, input])
+      return { delivery: { status: 'accepted' } }
+    },
     stop: async (id, input) => {
       calls.push(['stop', id, input])
       return { accepted: true, run_id: id, turn_revision: input.expected_turn_revision }
@@ -80,6 +84,7 @@ async function fixture() {
   }
   const hub = createRevisionHub({ instanceId: 'run-api-test', keepaliveMs: 60_000 })
   const api = createApiServer({
+    messaging: {},
     service: {},
     store: {},
     hub,
@@ -240,4 +245,18 @@ test('Run conversation is read on demand from the runtime-owned Session', async 
   } finally {
     await current.close()
   }
+})
+
+test('followup accepts a message for the trusted Action and rejects invalid bodies', async t => {
+  const current = await fixture()
+  t.after(() => current.close())
+  const path = `/api/v1/runs/${RUN_ID}/followup`
+  const input = { text: '继续', request_id: 'message-1' }
+  for (const body of [{ ...input, text: ' ' }, { ...input, workspace: '/other' }, { text: '继续' }]) {
+    assert.equal((await json(current.url, path, { method: 'POST', body })).status, 400)
+  }
+  const result = await json(current.url, path, { method: 'POST', body: input })
+  assert.equal(result.status, 200)
+  assert.equal(result.body.delivery.status, 'accepted')
+  assert.deepEqual(current.calls, [['followup', RUN_ID, input]])
 })

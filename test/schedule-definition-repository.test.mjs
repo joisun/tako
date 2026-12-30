@@ -44,6 +44,28 @@ test('recursively scans marked Markdown, ignores ordinary files and dot director
   assert.match(result.jobs[0].updated_at, /^\d{4}-\d{2}-\d{2}T/)
 })
 
+test('skips dependency and build directories at any depth while scanning similarly named directories', async (t) => {
+  const { root, repository } = await fixture(t)
+  const id = randomUUID()
+  const oversized = 'x'.repeat(256 * 1024 + 1)
+  for (const name of ['node_modules', 'vendor', 'build', 'dist', 'target', 'coverage']) {
+    const dir = join(root, 'project', name, 'nested')
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, 'CHANGELOG.md'), oversized)
+    await writeFile(join(dir, 'copy.md'), definition(id))
+  }
+  const tasks = join(root, 'build-tools')
+  await mkdir(tasks)
+  await writeFile(join(tasks, 'build.md'), definition(id))
+  await writeFile(join(tasks, 'oversized.md'), definition(randomUUID()) + oversized)
+
+  const { jobs, invalid } = await repository.scan()
+  assert.deepEqual(jobs.map(job => job.id), [id])
+  assert.deepEqual(invalid.map(item => [basename(item.source_path), item.error_code]), [
+    ['oversized.md', 'SCHEDULE_DEFINITION_TOO_LARGE'],
+  ])
+})
+
 test('fails duplicate IDs closed and reports both bounded source paths', async (t) => {
   const { root, repository } = await fixture(t)
   const id = randomUUID()

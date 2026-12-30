@@ -112,6 +112,10 @@ async function startFakeAppServer(dataRoot, { disconnect }) {
         return notify('turn/completed', { turn: { id: 'turn-1', status: turnStatus, items: [] } })
       }
       if (request.method === 'thread/turns/list') {
+        assert.equal(request.params.threadId, SESSION_ID)
+        if (!request.params.cursor) {
+          return result(request.id, { data: [{ id: 'other-turn', status: 'completed' }], nextCursor: 'older' })
+        }
         return result(request.id, { data: [{ id: 'turn-1', status: turnStatus, items: [] }], nextCursor: null })
       }
       assert.fail(`Unexpected shared app-server method: ${request.method}`)
@@ -121,6 +125,7 @@ async function startFakeAppServer(dataRoot, { disconnect }) {
   await once(server, 'listening')
   return {
     calls,
+    finishTurn() { turnStatus = 'completed' },
     async assertAcceptsConnection() {
       assert.equal(server.listening, true)
       const previous = connections
@@ -344,10 +349,20 @@ for (const outcome of ['succeeded', 'disconnected', 'interrupted']) test(`daemon
     assert.ok(events.some(event => event.type === 'assistant_delta' && event.payload.delta === 'Added summary.'))
   }
   await waitForResources(databasePath, launched.body.run.id, outcome === 'disconnected')
+  if (outcome === 'disconnected') {
+    const deadline = Date.now() + 5_000
+    while (!appServer.calls.some(call => call.method === 'thread/turns/list' && call.params.cursor === 'older')) {
+      assert.ok(Date.now() < deadline, 'Expected an automatic check of the disconnected turn')
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    await waitForResources(databasePath, launched.body.run.id, true)
+    appServer.finishTurn()
+    await waitForResources(databasePath, launched.body.run.id, false)
+  }
   await appServer.assertAcceptsConnection()
   await runtime.close()
   await appServer.assertAcceptsConnection()
-  await waitForResources(databasePath, launched.body.run.id, outcome === 'disconnected')
+  await waitForResources(databasePath, launched.body.run.id, false)
   const invocations = (await readFile(codex.invocationLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
   assert.ok(invocations.length > 0, 'CLI version probe should use the fake executable')
   for (const args of invocations) assert.deepEqual(args, ['--version'], 'TAKO must not launch app-server, exec, mcp or debug commands')

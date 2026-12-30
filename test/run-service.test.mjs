@@ -573,3 +573,50 @@ test('RunService steers the current interactive Turn without persisting guidance
   assert.equal(current.service.get(run.id).interactive, false)
   assert.equal(current.service.resumeTarget(run.id).session_id, 'session-1')
 })
+
+test('follow-up sends only the new message to the selected session and deduplicates retries', async t => {
+  const calls = []
+  const { service, runStore } = await fixture(t, {
+    executeAgent: async ({ spec }) => {
+      calls.push(spec)
+      return { status: 'succeeded', session_id: spec.resume_session_id, execution_stopped: true }
+    },
+  })
+  const schedule = { ...SCHEDULE, thread_mode: 'auto', max_inherit_runs: 1 }
+  function history(sessionId) {
+    const { id } = runStore.create({ schedule, origin: 'manual', runtime_id: 'codex' })
+    runStore.markRunning(id)
+    return runStore.complete(id, { status: 'succeeded', session_id: sessionId })
+  }
+  const older = history('old-session')
+  history('latest-session')
+  const input = { text: '解释刚才的结果', request_id: 'same-request' }
+  const messaging = {
+    sources: async () => ({ providers: [{ id: 'codex', store_id: 'local' }] }),
+    send: async message => { calls.push(message); return { delivery: { status: 'accepted' } } },
+  }
+  const before = service.list({ schedule_id: schedule.id }).length
+  assert.equal((await service.followUp(older.id, messaging, input)).delivery.status, 'accepted')
+  assert.deepEqual(calls, [{ session: { provider: 'codex', store_id: 'local', session_id: 'old-session' }, mode: 'queue', ...input }])
+  assert.equal(service.list({ schedule_id: schedule.id }).length, before)
+})
+
+test('rerun creates a new manual run with original input data and rejects active runs', async t => {
+  const specs = []
+  const { service, runStore } = await fixture(t, {
+    executeAgent: async ({ spec }) => {
+      specs.push(spec)
+      return { status: 'succeeded', session_id: 'session-rerun', execution_stopped: true }
+    },
+  })
+  const source = runStore.create({ schedule: SCHEDULE, origin: 'external', data: { issue_id: 'SIMBOSS-657' }, runtime_id: 'codex' })
+  assert.throws(() => service.rerun(source.id, SCHEDULE), { code: 'RUN_STATE_CONFLICT' })
+  runStore.markRunning(source.id)
+  runStore.complete(source.id, { status: 'failed', error_code: 'RUN_LAUNCH_FAILED' })
+  const { run: next } = await service.rerun(source.id, SCHEDULE)
+  await service.whenIdle()
+  assert.notEqual(next.id, source.id)
+  assert.equal(next.origin, 'manual')
+  assert.deepEqual(service.get(next.id).data, { issue_id: 'SIMBOSS-657' })
+  assert.equal(specs.length, 1)
+})

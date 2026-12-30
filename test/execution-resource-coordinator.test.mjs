@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 
-import { createExecutionResourceCoordinator } from '../server/src/execution-resource-coordinator.mjs'
+import { createExecutionResourceCoordinator, watchActionResources } from '../server/src/execution-resource-coordinator.mjs'
 import { createCollaborationRuntime } from '../server/src/collaboration-runtime.mjs'
 import { createCollaborationStore } from '../server/src/collaboration/store.mjs'
 
@@ -57,6 +57,25 @@ test('owned process releases its claim after exiting', async t => {
   assert.equal(await lease.releaseWhenExited(123), true)
   assert.ok(checks > 1)
   assert.deepEqual(resources.list(), [])
+})
+
+test('Action recovery releases pre-boot and exited writers while preserving uncertain and active claims', async t => {
+  const { database, resources } = fixture(t)
+  database.exec('CREATE TABLE scheduled_runs(id TEXT PRIMARY KEY, runtime_id TEXT, session_id TEXT, finished_at TEXT)')
+  const now = new Date().toISOString()
+  for (const [runId, pid, finishedAt] of [
+    ['prior-boot', null, '2000-01-01T00:00:00Z'], ['missing-turn', null, now],
+    ['exited', 123, now], ['live', 456, now], ['held', null, null],
+  ]) {
+    const lease = resources.acquire({ owner: 'schedule', runId, workspace: '/' + runId })
+    lease.spawned(pid)
+    if (finishedAt) await lease.releaseWhenExited(pid, { executionStopped: false })
+    database.prepare("INSERT INTO scheduled_runs VALUES (?, 'codex', 'thread', ?)").run(runId, finishedAt)
+  }
+  const stop = watchActionResources({ database, isAlive: pid => pid === 456 })
+  stop()
+  assert.deepEqual(resources.list().map(row => row.run_id).sort(), ['held', 'live', 'missing-turn'])
+  assert.ok(resources.acquire({ owner: 'schedule', runId: 'next', workspace: '/prior-boot' }))
 })
 
 async function collaborationFixture(t, executeAgent) {

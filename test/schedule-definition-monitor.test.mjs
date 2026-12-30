@@ -30,6 +30,10 @@ test('emits added, changed, removed and invalid diffs from watcher and safety re
 
   await monitor.start()
   assert.deepEqual(diffs[0].added.map(({ id }) => id), ['one'])
+  watchCallback('rename', 'project/node_modules/eslint/CHANGELOG.md')
+  watchCallback('change', 'project/dist')
+  await monitor.settled()
+  assert.equal(scans.length, 2)
   watchCallback('change', 'one.md')
   await monitor.settled()
   assert.deepEqual(diffs[1].added.map(({ id }) => id), ['two'])
