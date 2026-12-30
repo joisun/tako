@@ -10,7 +10,7 @@ import { messageTimestamp } from '../codex-message-timing.mjs'
 import { createCodexRolloutTiming } from '../codex-rollout-timing.mjs'
 import { createSessionMetadata } from './codex-sessions/metadata.mjs'
 import { searchCodexSessions } from './codex-sessions/search.mjs'
-import { searchCodexFiles } from './codex-sessions/file-search.mjs'
+import { createFileSearch } from './codex-sessions/file-search.mjs'
 import { createCodexRolloutHistory } from '../codex-rollout-history.mjs'
 
 const SOURCES = ['cli', 'vscode', 'appServer', 'exec']
@@ -49,7 +49,8 @@ export function createCodexSessionAdapter({
   const storeId = createHash('sha256').update(root).digest('hex').slice(0, 20)
   const status = createCodexSessionStatus({ dataRoot: root, createClient: createStatusClient, onChange, clock })
   const readChannel = { connection: null }
-  const searchChannels = new Set()
+  const fileSearch = createFileSearch()
+  const searches = new Set()
   let closed = false
   let repairClient = null
   const metadataPages = createSessionMetadata({ load: listPage, reconcile, dataRoot: root, onChange, clock, watchImpl })
@@ -208,44 +209,50 @@ export function createCodexSessionAdapter({
       })
       return branch ? { ...page, sessions: page.sessions.filter(row => row.branch === branch) } : page
     }
+    const filters = { workspace, branch, query, archived, cursor, limit }
     const channel = { connection: null, search: true }
-    const callerSignal = options?.signal
-    callerSignal?.throwIfAborted()
     const controller = new AbortController()
-    const signal = controller.signal
-    const abort = () => { controller.abort(callerSignal.reason); closeConnection(channel) }
-    callerSignal?.addEventListener('abort', abort, { once: true })
-    searchChannels.add(channel)
-    let timedOut = false
-    const budget = setTimeout(() => { timedOut = true; controller.abort(); closeConnection(channel) }, SEARCH_TIMEOUT_MS)
-    budget.unref?.()
+    const signal = options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal
+    signal.throwIfAborted()
+    searches.add(controller)
+    const budget = setTimeout(() => controller.abort(
+      sessionBrowserError('SESSION_BROWSER_SEARCH_FAILED', 'Codex 正文搜索超时，请稍后重试。', 504),
+    ), SEARCH_TIMEOUT_MS)
+    budget.unref()
+    // A pending request on the shared read connection must not hold the HTTP
+    // response open past the deadline, or disconnect unrelated readers.
+    const cancelled = Promise.withResolvers()
+    const abort = () => cancelled.reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
     try {
-      if (!cursor || cursor.startsWith('files:')) {
-        const files = await searchCodexFiles({ workspace, branch, query, archived, cursor, limit }, {
-          dataRoot: root, signal, session,
-          load: async params => nativePage(await request('thread/list', { ...params, sourceKinds: SOURCES })),
-        })
-        if (files) return await hydrateRelations(files, signal)
-        if (cursor) throw sessionBrowserError('SESSION_BROWSER_SEARCH_FAILED', '文件搜索暂不可用，请重新搜索。', 503)
-      }
-      const page = await searchCodexSessions({ workspace, branch, query, archived, cursor, limit }, {
-        signal,
-        load: async params => nativePage(await request('thread/search', { ...params, sourceKinds: SOURCES }, channel)),
-        session,
-      })
-      return await hydrateRelations(page, signal)
+      return await Promise.race([search(filters, channel, signal), cancelled.promise])
     } catch (error) {
-      callerSignal?.throwIfAborted()
-      if (timedOut) throw sessionBrowserError('SESSION_BROWSER_SEARCH_FAILED', 'Codex 正文搜索超时，请稍后重试。', 504)
-      if (!error.code?.startsWith('SESSION_BROWSER_')) throw sessionBrowserError('SESSION_BROWSER_SEARCH_FAILED', 'Codex 正文搜索暂不可用，请稍后重试。', 503)
+      signal.throwIfAborted()
+      if (!error.code?.startsWith('SESSION_BROWSER_')) throw sessionBrowserError('SESSION_BROWSER_SEARCH_FAILED', 'Codex 正文搜索暂不可用，列表和对话仍可继续浏览。', 503)
       throw error
     } finally {
       clearTimeout(budget)
-      callerSignal?.removeEventListener('abort', abort)
-      controller.abort()
+      signal.removeEventListener('abort', abort)
       closeConnection(channel)
-      searchChannels.delete(channel)
+      searches.delete(controller)
     }
+  }
+
+  async function search(filters, channel, signal) {
+    if (!filters.cursor || filters.cursor.startsWith('files:')) {
+      const files = await fileSearch.search(filters, {
+        dataRoot: root, signal, session,
+        load: async params => nativePage(await request('thread/list', { ...params, sourceKinds: SOURCES })),
+      })
+      signal.throwIfAborted()
+      if (files) return hydrateRelations(files, signal)
+      if (filters.cursor) throw sessionBrowserError('SESSION_BROWSER_SEARCH_FAILED', '文件搜索暂不可用，请重新搜索。', 503)
+    }
+    const page = await searchCodexSessions(filters, {
+      signal, session,
+      load: async params => nativePage(await request('thread/search', { ...params, sourceKinds: SOURCES }, channel)),
+    })
+    return hydrateRelations(page, signal)
   }
 
   async function workspaces(input) {
@@ -419,8 +426,8 @@ export function createCodexSessionAdapter({
       metadataPages.close()
       repairClient?.close()
       closeConnection()
-      for (const channel of searchChannels) closeConnection(channel)
-      searchChannels.clear()
+      for (const controller of searches) controller.abort()
+      fileSearch.close()
       timeIndex.clear()
       rolloutTiming.clear()
     },
