@@ -41,7 +41,7 @@ export async function handleCollaborationRequest({ request, response, url, colla
   if (pathname === '/api/v1/agent-catalog/import' && request.method === 'POST') return send(await collaboration.importAgent(await body()))
   if(pathname==='/api/v1/agent-catalog/deletion'&&request.method==='GET')return send(await collaboration.agentDeletion(url.searchParams.get('id')??''))
   if(pathname==='/api/v1/agent-catalog/definition'&&request.method==='DELETE')return send(await collaboration.deleteAgentDefinition(url.searchParams.get('id')??'',await body()))
-  const memberRuntime = pathname.match(/^\/api\/v1\/rooms-runtime\/(codex|claude)$/)
+  const memberRuntime = pathname.match(/^\/api\/v1\/rooms-runtime\/([a-z][a-z0-9-]*)$/)
   if (memberRuntime && request.method === 'GET') return send(await collaboration.memberRuntime(memberRuntime[1]))
   const remove=pathname.match(/^\/api\/v1\/rooms\/([a-zA-Z0-9-]+)\/delete$/)
   if(remove&&request.method==='POST'){const input=await body();if(input.confirm!==true)throw Object.assign(new Error('请确认从列表删除团队并保留历史'),{code:'LOOP_DELETE_CONFIRM_REQUIRED',statusCode:400});return send({room:await collaboration.deleteRoom(remove[1])})}

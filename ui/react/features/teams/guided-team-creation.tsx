@@ -1,3 +1,5 @@
+import { requestId } from './request-id'
+import { ClientOptions, useTeamClients } from './team-clients'
 import { useEffect,useRef,useState,type FormEvent } from 'react'
 import { useQuery,useQueries,useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft,LoaderCircle,Plus,RotateCcw,Trash2 } from 'lucide-react'
@@ -14,9 +16,9 @@ import { AvatarEditor } from './member-identity'
 import { MemberRuntimeFields } from './member-runtime-fields'
 
 const STORAGE='tako.guided-team-draft'
-interface SavedDraft {feedback:string;reviewPlanId:string|null;requirements:string;workspace:string;runtime:'codex'|'claude';model:string|null;effort:string|null;planId:string|null;draft:GuidedDraft|null;requestKey:string;requestBody:string}
+interface SavedDraft {feedback:string;reviewPlanId:string|null;requirements:string;workspace:string;runtime:GuidedMember['runtime_id'];model:string|null;effort:string|null;planId:string|null;draft:GuidedDraft|null;requestKey:string;requestBody:string}
 function restored():SavedDraft {
-  const empty:SavedDraft={feedback:'',reviewPlanId:null,requirements:'',workspace:'',runtime:'codex',model:null,effort:null,planId:null,draft:null,requestKey:crypto.randomUUID(),requestBody:''}
+  const empty:SavedDraft={feedback:'',reviewPlanId:null,requirements:'',workspace:'',runtime:'codex',model:null,effort:null,planId:null,draft:null,requestKey:requestId(),requestBody:''}
   try { const value=JSON.parse(sessionStorage.getItem(STORAGE)??'null');return value&&typeof value.requirements==='string'?{...empty,...value,reviewPlanId:value.reviewPlanId??(value.draft?value.planId:null)}:empty } catch{return empty}
 }
 const running=(plan?:GuidedPlan)=>!!plan&&['queued','running'].includes(plan.status)
@@ -26,7 +28,8 @@ export function GuidedTeamCreation({api,onBack,onClose,onSaved}:{api:DashboardAp
   const [saved,setSaved]=useState(restored),[pending,setPending]=useState(false),[error,setError]=useState('')
   const conversation=useRef<HTMLDivElement>(null)
   const client=useQueryClient(),applied=useRef(saved.reviewPlanId)
-  const runtimes=useQueries({queries:(['codex','claude'] as const).map(id=>({queryKey:['guided-runtime',id],queryFn:()=>api.roomRuntime(id),staleTime:300000}))})
+  const clients = useTeamClients(api)
+  const runtimes=useQueries({queries:clients.map(({id})=>({queryKey:['room-runtime',id],queryFn:()=>api.roomRuntime(id),staleTime:300000}))})
   const runtime=(id:string)=>runtimes.find(value=>value.data?.id===id)?.data
   const query=useQuery({queryKey:['guided-team-plan',saved.planId],queryFn:()=>api.guidedPlan(saved.planId!),enabled:!!saved.planId,retry:false,
     refetchInterval:value=>running(value.state.data?.plan)?1000:false})
@@ -44,7 +47,7 @@ export function GuidedTeamCreation({api,onBack,onClose,onSaved}:{api:DashboardAp
   async function generate(event?:FormEvent,force=false){
     event?.preventDefault();if(busy||!saved.requirements.trim())return
     const body={requirements:saved.requirements.trim(),workspace:saved.workspace.trim()||null,runtime_id:saved.runtime,model:saved.model,effort:saved.effort}
-    const retryFinished=!!plan&&!running(plan),encoded=JSON.stringify(body),key=!force&&!retryFinished&&saved.requestBody===encoded?saved.requestKey:crypto.randomUUID()
+    const retryFinished=!!plan&&!running(plan),encoded=JSON.stringify(body),key=!force&&!retryFinished&&saved.requestBody===encoded?saved.requestKey:requestId()
     setPending(true);setError('');setSaved(value=>({...value,requestKey:key,requestBody:encoded}))
     try{
       const value=await api.startGuidedPlan({...body,request_key:key});applied.current=null
@@ -57,7 +60,7 @@ export function GuidedTeamCreation({api,onBack,onClose,onSaved}:{api:DashboardAp
     const feedback=saved.feedback.trim()||(regenerate?'请重新分析任务所需的专业角色，从 Agent 池重新匹配，保留我已调整且无关的配置。':'')
     if(!feedback)return
     const body={feedback,draft:saved.draft},encoded=JSON.stringify({parent:saved.reviewPlanId,...body})
-    const retryFinished=!!plan&&['failed','canceled','interrupted'].includes(plan.status),key=!retryFinished&&saved.requestBody===encoded?saved.requestKey:crypto.randomUUID()
+    const retryFinished=!!plan&&['failed','canceled','interrupted'].includes(plan.status),key=!retryFinished&&saved.requestBody===encoded?saved.requestKey:requestId()
     setPending(true);setError('');setSaved(value=>({...value,requestKey:key,requestBody:encoded}))
     try{
       const value=await api.refineGuidedPlan(saved.reviewPlanId,{...body,request_key:key})
@@ -81,9 +84,9 @@ export function GuidedTeamCreation({api,onBack,onClose,onSaved}:{api:DashboardAp
   }
   function addMember(){
     if(!saved.draft)return
-    draft({members:[...saved.draft.members,{id:crypto.randomUUID(),name:'新成员',candidate_id:null,responsibilities:'',reason:'',runtime_id:saved.runtime,model:plan?.planner.model??null,effort:null,leader:false,avatar:{seed:crypto.randomUUID()}}]})
+    draft({members:[...saved.draft.members,{id:requestId(),name:'新成员',candidate_id:null,responsibilities:'',reason:'',runtime_id:saved.runtime,model:null,effort:null,leader:false,avatar:{seed:requestId()}}]})
   }
-  function editRequirements(){setError('');setSaved(value=>({...value,draft:null,planId:null,reviewPlanId:null,feedback:'',requestKey:crypto.randomUUID(),requestBody:''}))}
+  function editRequirements(){setError('');setSaved(value=>({...value,draft:null,planId:null,reviewPlanId:null,feedback:'',requestKey:requestId(),requestBody:''}))}
   const proposal=saved.draft,selected=plan?.candidates??[]
   const marketNames=proposal?.members.map(row=>selected.find(candidate=>candidate.id===row.candidate_id)).filter(row=>row?.kind==='market').map(row=>row!.name)??[]
   return <Dialog open onOpenChange={open=>{if(!open&&!pending)onClose()}}><DialogContent className="room-dialog room-theme guided-team-dialog" showCloseButton={!pending}>
@@ -93,7 +96,7 @@ export function GuidedTeamCreation({api,onBack,onClose,onSaved}:{api:DashboardAp
         <div className="room-field"><FieldLabel htmlFor="guided-requirements">你想完成什么？</FieldLabel><TextArea id="guided-requirements" autoFocus required maxLength={8000} rows={6} disabled={busy} value={saved.requirements} placeholder="说明目标、预期成果和限制…" onChange={event=>update('requirements',event.target.value)}/></div>
         <div className="room-field"><FieldLabel htmlFor="guided-workspace">项目目录（可选）</FieldLabel><Input id="guided-workspace" disabled={busy} value={saved.workspace} placeholder="/path/to/project" onChange={event=>update('workspace',event.target.value)}/></div>
         <details className="guided-planner-options"><summary>规划配置</summary><fieldset disabled={busy} className="agent-definition-fields">
-          <label className="room-field"><span>运行客户端</span><select className="room-select" aria-label="规划客户端" disabled={busy} value={saved.runtime} onChange={event=>setSaved(value=>({...value,runtime:event.target.value as 'codex'|'claude',model:null,effort:null}))}><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+          <label className="room-field"><span>运行客户端</span><select className="room-select" aria-label="规划客户端" disabled={busy} value={saved.runtime} onChange={event=>setSaved(value=>({...value,runtime:event.target.value as GuidedMember['runtime_id'],model:null,effort:null}))}><ClientOptions clients={clients} selected={saved.runtime} planning/></select></label>
           <MemberRuntimeFields runtime={runtime(saved.runtime)} model={saved.model} effort={saved.effort} onModel={value=>setSaved(current=>({...current,model:value,effort:null}))} onEffort={value=>update('effort',value)}/>
         </fieldset></details>
       </form>:<div className="guided-proposal">
@@ -111,7 +114,7 @@ export function GuidedTeamCreation({api,onBack,onClose,onSaved}:{api:DashboardAp
               <div className="agent-definition-fields"><label className="room-field"><span>团队中的名字</span><Input aria-label={'成员 '+(index+1)+' 名字'} maxLength={80} value={row.name} onChange={event=>member(index,{name:event.target.value})}/></label>
               <label className="room-field"><span>Agent 定义</span><select className="room-select" aria-label={'成员 '+(index+1)+' Agent 定义'} value={row.candidate_id??''} onChange={event=>member(index,{candidate_id:event.target.value||null})}><option value="">按需求生成</option>{selected.map(value=><option key={value.id} value={value.id}>{value.name+' · '+value.source_name}</option>)}</select></label></div>
               <label className="room-field"><span>职责与交接</span><TextArea aria-label={'成员 '+(index+1)+' 职责'} rows={3} maxLength={4000} value={row.responsibilities} onChange={event=>member(index,{responsibilities:event.target.value})}/></label>
-              <div className="agent-definition-fields"><label className="room-field"><span>运行客户端</span><select className="room-select" aria-label={'成员 '+(index+1)+' 客户端'} value={row.runtime_id} onChange={event=>member(index,{runtime_id:event.target.value as 'codex'|'claude',model:null,effort:null})}><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+              <div className="agent-definition-fields"><label className="room-field"><span>运行客户端</span><select className="room-select" aria-label={'成员 '+(index+1)+' 客户端'} value={row.runtime_id} onChange={event=>member(index,{runtime_id:event.target.value as GuidedMember['runtime_id'],model:null,effort:null})}><ClientOptions clients={clients} selected={row.runtime_id}/></select></label>
               <MemberRuntimeFields runtime={runtime(row.runtime_id)} model={row.model} effort={row.effort} onModel={value=>member(index,{model:value,effort:null})} onEffort={value=>member(index,{effort:value})}/></div>
               {row.reason?<p className="guided-member-reason">{row.reason}</p>:null}
               <details className="team-agent-instructions"><summary>头像</summary><AvatarEditor value={row.avatar} onChange={value=>member(index,{avatar:value})}/></details>
@@ -130,7 +133,7 @@ export function GuidedTeamCreation({api,onBack,onClose,onSaved}:{api:DashboardAp
     </DialogBody>
     <DialogFooter>
       <Button variant="quiet" disabled={busy} onClick={onBack}><ArrowLeft/>手动创建</Button>
-      {running(plan)?<Button disabled={pending} onClick={()=>{void cancel()}}>停止生成</Button>:proposal?<><Button variant="quiet" disabled={busy} onClick={()=>{void refine(undefined,true)}}><RotateCcw/>重新分析</Button><Button disabled={busy} onClick={()=>{void create(false)}}>仅创建</Button><Button variant="primary" disabled={busy} onClick={()=>{void create(true)}}>{pending?<LoaderCircle className="guided-spinner"/>:null}创建并开始</Button></>:<Button type="submit" form="guided-team-request" variant="primary" disabled={pending||!saved.requirements.trim()}>{pending?<LoaderCircle className="guided-spinner"/>:null}{plan?'重新生成':'生成团队方案'}</Button>}
+      {running(plan)?<Button disabled={pending} onClick={()=>{void cancel()}}>停止生成</Button>:proposal?<><Button variant="quiet" disabled={busy} onClick={()=>{void refine(undefined,true)}}><RotateCcw/>重新分析</Button><Button disabled={busy} onClick={()=>{void create(false)}}>仅创建</Button><Button variant="primary" disabled={busy} onClick={()=>{void create(true)}}>{pending?<LoaderCircle className="guided-spinner"/>:null}创建并开始</Button></>:<Button type="submit" form="guided-team-request" variant="primary" disabled={pending||!saved.requirements.trim()||!clients.some(item=>item.id===saved.runtime&&item.capabilities?.planning&&item.state==='ready')}>{pending?<LoaderCircle className="guided-spinner"/>:null}{plan?'重新生成':'生成团队方案'}</Button>}
     </DialogFooter>
   </DialogContent></Dialog>
 }

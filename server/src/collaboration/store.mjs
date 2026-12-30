@@ -41,7 +41,7 @@ function decode(row) {
   return result
 }
 
-export function createCollaborationStore({ database: db, clock = () => new Date(), createId = randomUUID }) {
+export function createCollaborationStore({ database: db, defaultFor = () => null, clock = () => new Date(), createId = randomUUID }) {
   createCollaborationSchema(db)
   const now = () => new Date(clock()).toISOString()
   const get = (table, id) => {
@@ -53,7 +53,13 @@ export function createCollaborationStore({ database: db, clock = () => new Date(
   const board = createRoomBoard({ db, clock, createId })
   const communication = createTeamCommunication({db,clock})
   const reports = createFormalReports({db,clock})
-  const conversation = createConversationOperations({ db, clock, createId,communication,reports })
+  function queueRun(id, memberId) {
+    const member = get('loop_members', memberId)
+    const snapshot = { ...member, agent_default: defaultFor(member.runtime_id) }
+    db.prepare('UPDATE loop_runs SET member_snapshot_json=? WHERE id=?').run(JSON.stringify(snapshot), id)
+    db.prepare("INSERT INTO loop_outbox VALUES(?,'queued')").run(id)
+  }
+  const conversation = createConversationOperations({ db, clock, createId, communication, reports, queueRun })
   const task = id => get('loop_tasks', id)
   const run = id => get('loop_runs', id)
   function transaction(operation) {
@@ -105,7 +111,7 @@ export function createCollaborationStore({ database: db, clock = () => new Date(
     }
     get('loop_rooms', roomId)
     const name = text(input.name, '成员名称', 80)
-    if (!PROVIDERS.has(input.runtime_id)) throw loopError('LOOP_PROVIDER_INVALID', '协作成员支持 Codex 或 Claude')
+    if (!PROVIDERS.has(input.runtime_id)) throw loopError('LOOP_PROVIDER_INVALID', '不支持此团队客户端')
     const instructions = input.instructions == null || input.instructions === '' ? '' : text(input.instructions, '成员职责', 96 * 1024)
     const id = createId()
     db.prepare('INSERT INTO loop_members(id,room_id,name,runtime_id,instructions,profile_json,execution_config_json) VALUES(?,?,?,?,?,?,?)').run(id, roomId, name, input.runtime_id, instructions, JSON.stringify(input.profile ?? null), JSON.stringify(input.execution_config ?? null))
@@ -211,7 +217,7 @@ export function createCollaborationStore({ database: db, clock = () => new Date(
       const id = createId()
       db.prepare(`INSERT INTO loop_runs(id,task_id,member_id,phase,stage,attempt,revision,generation,status,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id, current.id, memberId, PHASES[stage], stage, attempt, current.revision, current.generation, 'queued', now())
-      db.prepare("INSERT INTO loop_outbox VALUES(?,'queued')").run(id)
+      queueRun(id, memberId)
       event(current.id, id, 'run_queued', { stage, attempt })
     }
     setTask(current.id, 'active', PHASES[stage])
@@ -235,7 +241,7 @@ export function createCollaborationStore({ database: db, clock = () => new Date(
       if (candidate.status !== 'queued' || current.status !== 'active' || candidate.revision !== current.revision || candidate.generation !== current.generation) return null
       conversation.consumeInbox(candidate)
       const input = { message_cursor: db.prepare('SELECT coalesce(max(sequence),0) AS n FROM loop_messages WHERE room_id=?').get(current.room_id).n, result_cursor: db.prepare("SELECT coalesce(max(sequence),0) AS n FROM loop_events WHERE task_id=? AND kind='run_completed'").get(current.id).n, delivered: false }
-      db.prepare('UPDATE loop_runs SET input_json=?,member_snapshot_json=? WHERE id=?').run(JSON.stringify(input),JSON.stringify(get('loop_members',candidate.member_id)),runId)
+      db.prepare('UPDATE loop_runs SET input_json=?,member_snapshot_json=coalesce(member_snapshot_json,?) WHERE id=?').run(JSON.stringify(input),JSON.stringify(get('loop_members',candidate.member_id)),runId)
       db.prepare("UPDATE loop_runs SET status='starting',token_hash=? WHERE id=?").run(hash(token), runId)
       db.prepare("UPDATE loop_outbox SET state='claimed' WHERE run_id=?").run(runId)
       event(current.id, runId, 'run_claimed')

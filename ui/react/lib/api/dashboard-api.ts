@@ -144,8 +144,8 @@ export interface DashboardApi {
   resumeSession(session: SessionRef): Promise<{ ok: boolean; terminal_label: string; action?: TerminalResumeAction }>
   meta(): Promise<DashboardMeta>
   settings(): Promise<DashboardSettingsResponse>
-  updateSettings(input: { resume_terminal: string } | { summary_model: string; summary_effort: string | null }): Promise<DashboardSettingsResponse>
-  runtimes(): Promise<RuntimeListResponse>
+  updateSettings(input: { agent_default: { id: string; model: string | null; effort: string | null } } | { resume_terminal: string } | { summary_model: string; summary_effort: string | null }): Promise<DashboardSettingsResponse>
+  runtimes(options?: { all: boolean; refresh?: boolean }): Promise<RuntimeListResponse>
   runtimeModels(id: string): Promise<RuntimeModelCatalogResponse>
   schedules(): Promise<ScheduleListResponse>
   schedule(id: string): Promise<ScheduleResponse>
@@ -381,7 +381,9 @@ export function createDashboardApi({
     meta: () => request('/api/v1/meta'),
     settings: () => request('/api/v1/settings'),
     updateSettings: (input) => request('/api/v1/settings', { method: 'PATCH', body: input }),
-    runtimes: () => request('/api/v1/runtimes', { requestTimeoutMs: RUNTIME_TIMEOUT_MS }),
+    runtimes: options => request('/api/v1/runtimes' + (options?.refresh ? '/refresh' : '') + (options?.all ? '?scope=all' : ''), {
+      ...(options?.refresh && { method: 'POST', body: {} }), requestTimeoutMs: RUNTIME_TIMEOUT_MS,
+    }),
     runtimeModels: (id) => request(`/api/v1/runtimes/${encodeURIComponent(id)}/models`, { requestTimeoutMs: RUNTIME_TIMEOUT_MS }),
     schedules: () => request('/api/v1/actions'),
     schedule: (id) => request(`/api/v1/actions/${encodeURIComponent(id)}`),

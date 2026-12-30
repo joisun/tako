@@ -23,14 +23,9 @@ const FALLBACK_MODELS = Object.freeze([
 
 export function createCodexRuntimeDefinition({
   dataRoot = process.env.CODEX_HOME ?? join(homedir(), '.codex'),
-  clock = Date.now,
-  modelTtlMs = 300_000,
   createClient = createCodexSharedClient,
   interactiveFactory = null,
 } = {}) {
-  let modelCache = null
-  let modelsExpireAt = 0
-  let modelRequest = null
   const capabilityPolicy = createCodexCapabilityPolicyResolver()
   const connect = () => createClient({ dataRoot, allowedMethods: METHODS,
     requestTimeoutMs: 20_000, maximumLineBytes: CONVERSATION_PROTOCOL_BYTES })
@@ -49,19 +44,13 @@ export function createCodexRuntimeDefinition({
   }
 
   async function models() {
-    if (modelCache && clock() < modelsExpireAt) return modelCache
-    if (!modelRequest) modelRequest = (async () => {
-      const client = connect()
-      try {
-        await initialized(client)
-        const result = await client.request('model/list', { limit: 100, includeHidden: false })
-        if (!Array.isArray(result?.data) || result.data.length === 0) throw runtimeError('MODEL_PROBE_FAILED', 'Codex 未返回可用模型。')
-        modelCache = result.data.map(normalizeModel)
-        modelsExpireAt = clock() + modelTtlMs
-        return modelCache
-      } finally { client.close() }
-    })().finally(() => { modelRequest = null })
-    return modelRequest
+    const client = connect()
+    try {
+      await initialized(client)
+      const result = await client.request('model/list', { limit: 100, includeHidden: false })
+      if (!Array.isArray(result?.data) || !result.data.length) throw runtimeError('MODEL_PROBE_FAILED', 'Codex 未返回可用模型。')
+      return result.data.map(normalizeModel)
+    } finally { client.close() }
   }
 
   return Object.freeze({
@@ -81,6 +70,7 @@ export function createCodexRuntimeDefinition({
     streamFormat: 'codex-jsonl',
     parseEvent: parseCodexJsonLine,
     capabilities: Object.freeze({
+      scheduledExecution: true, collaboration: true, planning: true, summary: true,
       modelSelection: true,
       reasoning: true,
       sessionResume: true,

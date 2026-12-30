@@ -3,6 +3,12 @@ import { runtimeError } from './runtime-errors.mjs'
 const SAFE_RUNTIME_ID = /^[a-z][a-z0-9-]*$/
 const DEFAULT_TTL_MS = 300_000
 
+// A closed shared connection prevents execution. A catalog-only failure
+// can still leave the client's native default usable.
+export function catalogState(catalog) {
+  return catalog.error_code === 'RUNTIME_PROTOCOL_CLOSED' ? 'unavailable' : 'ready'
+}
+
 export function createRuntimeAgentRegistry({
   definitions = [],
   resolver,
@@ -26,6 +32,19 @@ export function createRuntimeAgentRegistry({
   }
 
   const resolutionCache = new Map()
+  const catalogs = new Map()
+
+  function catalogFor(definition, launch) {
+    const id = definition.id
+    const cached = catalogs.get(id)
+    if (cached?.launch === launch) return cached.promise
+    const promise = discoverModels(definition, launch).then(result => {
+      if (result.source !== 'live' && catalogs.get(id)?.promise === promise) catalogs.delete(id)
+      return { ...result, models: result.source === 'live' ? result.models.filter(model => model.id !== 'default') : [] }
+    })
+    catalogs.set(id, { launch, promise })
+    return promise
+  }
 
   function get(id) {
     const definition = definitionsById.get(id)
@@ -45,6 +64,7 @@ export function createRuntimeAgentRegistry({
     const cached = resolutionCache.get(id)
     if (cached && cached.expiresAt > now) return cached.promise
 
+    catalogs.delete(id)
     const promise = Promise.resolve()
       .then(() => resolver.resolve(definition))
       .catch((error) => {
@@ -55,19 +75,23 @@ export function createRuntimeAgentRegistry({
     return promise
   }
 
-  async function statusFor(definition) {
+  async function statusFor(definition, includeModels) {
     try {
       const launch = await resolve(definition.id)
-      const catalog = await discoverModels(definition, launch)
+      const catalog = await catalogFor(definition, launch)
       return runtimeStatus(definition, {
-        state: 'ready',
+        state: catalogState(catalog),
         launch,
         modelsSource: catalog.source,
-        errorCode: null,
+        errorCode: catalog.error_code ?? null,
+        installation: 'installed',
+        models: includeModels ? catalog.models : undefined,
       })
     } catch (error) {
       return runtimeStatus(definition, {
         state: 'unavailable',
+        installation: error.details?.installation ?? 'unavailable',
+        models: includeModels ? [] : undefined,
         launch: null,
         modelsSource: modelCapabilitySource(definition),
         errorCode: error?.code ?? 'RUNTIME_PROBE_FAILED',
@@ -75,19 +99,20 @@ export function createRuntimeAgentRegistry({
     }
   }
 
-  async function list() {
-    return Promise.all(orderedDefinitions.map(statusFor))
+  async function list({ all = false } = {}) {
+    const visible = orderedDefinitions.filter(item => all || item.capabilities?.scheduledExecution !== false)
+    return Promise.all(visible.map(item => statusFor(item, all)))
   }
 
   async function models(id, { refresh = false } = {}) {
     const definition = get(id)
     try {
       const launch = await resolve(id, { refresh })
-      return discoverModels(definition, launch)
+      return catalogFor(definition, launch)
     } catch (error) {
       return {
         source: modelCapabilitySource(definition),
-        models: definition.fallbackModels ?? [],
+        models: [],
         error_code: error?.code ?? 'MODEL_PROBE_FAILED',
       }
     }
@@ -95,14 +120,20 @@ export function createRuntimeAgentRegistry({
 
   function refresh(id = undefined) {
     if (id === undefined) {
+      catalogs.clear()
       resolutionCache.clear()
       return
     }
     get(id)
+    catalogs.delete(id)
     resolutionCache.delete(id)
   }
 
-  return Object.freeze({ list, get, resolve, models, refresh })
+  function supporting(capability) {
+    return orderedDefinitions.filter(item => item.capabilities?.[capability]).map(item => item.id)
+  }
+
+  return Object.freeze({ list, get, resolve, models, refresh, supporting })
 }
 
 async function discoverModels(definition, launch) {
@@ -136,13 +167,14 @@ function modelCapabilitySource(definition) {
   return 'unavailable'
 }
 
-function runtimeStatus(definition, { state, launch, modelsSource, errorCode }) {
+function runtimeStatus(definition, { state, launch, modelsSource, errorCode, installation, models }) {
   return Object.freeze({
     id: definition.id,
     display_name: definition.displayName,
     state,
     launch,
     capabilities: definition.capabilities ?? Object.freeze({}),
+    installation, models,
     models_source: modelsSource,
     error_code: errorCode,
   })

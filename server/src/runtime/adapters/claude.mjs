@@ -6,8 +6,8 @@ export function createClaudeRuntimeDefinition() {
     id: 'claude', displayName: 'Claude Code',
     launch: { overrideEnv: 'CLAUDE_BIN', executableNames: ['claude'], packagedCandidates: [], platformResolvers: [] },
     versionProbe: { args: ['--version'], timeout_ms: 5000 },
-    capabilities: { modelSelection: true, sandbox: false, sessionResume: true, collaboration: false, scheduledExecution: false, collaborationWrite: false },
-    fallbackModels: [{ id: 'default', displayName: 'Default (CLI config)', reasoningLevels: [] }],
+    capabilities: { modelSelection: false, sandbox: false, sessionResume: true, collaboration: false, scheduledExecution: false, collaborationWrite: false },
+    fallbackModels: [],
     async buildExecutionInvocation() {
       throw runtimeError('RUNTIME_SHARED_SERVER_UNAVAILABLE', '未找到可连接的 Claude 服务；TAKO 不会启动 Claude 实例。', {
         runtime_id: 'claude', reason: 'CLAUDE_EXTERNAL_CONNECTION_UNAVAILABLE',

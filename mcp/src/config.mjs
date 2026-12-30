@@ -276,6 +276,7 @@ export async function resolveAppConfig({
     schedulerLogMaxFiles,
     schedulerLogMaxAgeMs,
     codexPath,
+    agentDefaults: fileConfig.agent_defaults ?? {},
     actionTriggerHost, actionTriggerPort, actionTriggerPublicUrl,
     serverHost: configuredHost,
     serverPort,

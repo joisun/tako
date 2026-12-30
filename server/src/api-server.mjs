@@ -405,6 +405,14 @@ export function createApiServer({
   let origin = `http://${expectedHost}`
   const publicOrigin = publicUrl ? new URL(publicUrl).origin : null
 
+  async function runtimeList(url) {
+    const all = url.searchParams.get('scope') === 'all'
+    const clients = await runtimeRegistry.list({ all })
+    return { runtimes: clients.map(client => ({
+      ...client, default_selection: dashboardSettings?.defaultFor(client.id),
+    })) }
+  }
+
   const server = createServer(async (request, response) => {
     try {
       const requestOrigin = new URL(`http://${request.headers.host ?? expectedHost}`).origin
@@ -473,7 +481,7 @@ export function createApiServer({
         throw httpError('API_VERSION_MISMATCH', `TAKO API v${apiVersion} is required; update the client and service together.`, 409)
       }
       if (request.method === 'GET' && pathname === '/api/v1/runtimes' && runtimeRegistry) {
-        sendJson(response, 200, { runtimes: await runtimeRegistry.list() })
+        sendJson(response, 200, await runtimeList(url))
         return
       }
       if (pathname.startsWith('/api/v1/session-control/')) {
@@ -600,7 +608,7 @@ export function createApiServer({
         requireJson(request)
         exactBody(await readJson(request), new Set(), 'Runtime refresh')
         runtimeRegistry.refresh()
-        sendJson(response, 200, { runtimes: await runtimeRegistry.list() })
+        sendJson(response, 200, await runtimeList(url))
         return
       }
       const runtimeModels = pathname.match(/^\/api\/v1\/runtimes\/([^/]+)\/models$/)

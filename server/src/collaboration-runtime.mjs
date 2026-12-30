@@ -1,3 +1,5 @@
+import { catalogState } from './runtime/runtime-agent-registry.mjs'
+import { selectModel } from './runtime/model-selection.mjs'
 import { homedir } from 'node:os'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
@@ -15,6 +17,7 @@ import { loopError } from './collaboration/errors.mjs'
 import { captureProjectVersions,readEvidence,checkEvidence } from './collaboration-runtime/evidence.mjs'
 
 export function createCollaborationRuntime({ store, executeAgent, resources, registry, logs, onChange = () => {}, concurrency = Number(process.env.TAKO_TEAM_WORK_CONCURRENCY??2), coordinationConcurrency = Number(process.env.TAKO_TEAM_COORDINATION_CONCURRENCY??1),catalog = null, memoryRoot = null, workspaceRoot = null,
+  defaultFor = () => null,
   hydrateRunParts=async run=>run,
   toolServerPath = fileURLToPath(new URL('../vendor/loop-server.mjs', import.meta.url)) }) {
   const active = new Map()
@@ -73,6 +76,7 @@ export function createCollaborationRuntime({ store, executeAgent, resources, reg
       changed()
       const writing = context.run.phase === 'implementing'
       const unrestricted = context.task.config.workflow === 'conversation' && context.member.runtime_id === 'codex'
+      if (registry.get(context.member.runtime_id).capabilities?.collaboration === false) throw loopError('LOOP_RUNTIME_UNAVAILABLE', '此客户端无法执行团队任务')
       if (writing && registry.get(context.member.runtime_id).capabilities?.collaborationWrite === false) throw loopError('LOOP_WRITE_UNSUPPORTED', '所选 Agent 尚不支持受限实施')
       const executionEnv = { TAKO_LOOP_URL: baseUrl, TAKO_LOOP_RUN: candidate.id, TAKO_LOOP_TOKEN: token }
       const loopMcp = { command: process.execPath, args: [toolServerPath] }
@@ -88,13 +92,16 @@ export function createCollaborationRuntime({ store, executeAgent, resources, reg
         attached.push(attachment)
       }
       let sequence = 0
+      const member = context.run.member_snapshot ?? context.member
+      const local = member.execution_config ?? { model: member.profile?.model }
+      const selection = selectModel(local, context.continuity.session_id ? null : member.agent_default)
       result = await executeAgent({
         runId: candidate.id, runtimeId: context.member.runtime_id, signal: controller.signal, logs: handle,
         onContinuation(value){store.executionOrigin(candidate.id,value.origin)},
         onInteractive(session){const entry=active.get(candidate.id);if(entry)entry.interactive=session},
         spec: { workspace: context.task.workspace, resume_session_id: context.continuity.session_id, additional_workspaces:context.task.config.resources?.map(resource=>resource.workspace).filter(path=>path!==context.task.workspace)??[], images:attached.filter(item=>item.media_type.startsWith('image/')).map(item=>item.path), prompt: executionPrompt(context), sandbox_mode: unrestricted ? 'danger-full-access' : writing ? 'workspace-write' : 'read-only',
-          reasoning_effort:context.member.execution_config?.effort??null, reasoning_summary:'detailed',
-          timeout_seconds: context.task.config.workflow === 'conversation' ? undefined : context.task.config.timeout_seconds, model: context.member.execution_config ? context.member.execution_config.model : context.member.profile?.model ?? null,
+          reasoning_effort:selection.effort, reasoning_summary:'detailed',
+          timeout_seconds: context.task.config.workflow === 'conversation' ? undefined : context.task.config.timeout_seconds, model: selection.model,
           capabilities: { skills: 'inherit', integrations: 'inherit' },
           execution_config: executionConfig, execution_env: executionEnv, loop_mcp: loopMcp },
         nextSequence: () => ++sequence,
@@ -250,7 +257,7 @@ export function createCollaborationRuntime({ store, executeAgent, resources, reg
     if (members.some(member => !member)) throw loopError('LOOP_MEMBER_INVALID', '请选择团队成员')
     for (const member of members) await registry.resolve(member.runtime_id)
     const implementer = room.members.find(member => member.id === input.implementer)
-    if (registry.get(implementer.runtime_id).capabilities?.collaborationWrite === false) throw loopError('LOOP_WRITE_UNSUPPORTED', 'Claude 可讨论和审阅；受限实施暂请选择 Codex')
+    if (registry.get(implementer.runtime_id).capabilities?.collaborationWrite === false) throw loopError('LOOP_WRITE_UNSUPPORTED', '受限实施请选择 Codex')
     store.validateTaskInput(roomId, { ...input, workspace })
     const existing = store.taskForRequest(input.request_key)
     const prepared = existing
@@ -356,13 +363,13 @@ export function createCollaborationRuntime({ store, executeAgent, resources, reg
     const result=store.extendProjects(id,input,prepared);changed();return result
   }
   async function memberRuntime(runtimeId) {
-    if (!['codex','claude','antigravity'].includes(runtimeId)) throw loopError('LOOP_PROVIDER_INVALID','团队成员支持 Codex、Claude 或 Antigravity')
     try {
       const definition = registry.get(runtimeId)
       if (definition.capabilities?.collaboration === false) return {id:runtimeId,state:'unavailable',source:'unavailable',models:[],model_override_supported:false,error_code:'RUNTIME_SHARED_SERVER_UNAVAILABLE'}
       await registry.resolve(runtimeId)
       const result = registry.models ? await registry.models(runtimeId) : {source:'unavailable',models:[]}
-      return { id:runtimeId, state:'ready', source:result.source, models:result.source==='live' ? result.models : [],
+      const selection = defaultFor(runtimeId)
+      return { id:runtimeId, ...(selection && { default_selection: selection }), state:catalogState(result), source:result.source, models:result.source==='live' ? result.models : [],
         model_override_supported:result.source==='live', error_code:result.error_code??null }
     } catch (error) { return {id:runtimeId,state:'unavailable',source:'unavailable',models:[],model_override_supported:false,error_code:error.code??'RUNTIME_PROBE_FAILED'} }
   }

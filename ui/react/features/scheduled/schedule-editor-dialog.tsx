@@ -145,10 +145,10 @@ export function ScheduleEditorDialog({
       setPhase('ready')
       try {
         const response = await api.runtimeModels(nextDraft.agent)
-        const models = normalizeModelCatalog(response.models, nextDraft.agent)
+        const models = normalizeModelCatalog(response.source === 'live' ? response.models : [], nextDraft.agent)
         if (!canceled && request === catalogRequest.current) {
           setCatalog(models)
-          setCatalogState('ready')
+          setCatalogState(response.source === 'live' ? 'ready' : 'error')
         }
       } catch {
         if (!canceled && request === catalogRequest.current) setCatalogState('error')
@@ -157,13 +157,14 @@ export function ScheduleEditorDialog({
     return () => { canceled = true; catalogRequest.current += 1 }
   }, [api, open, schedule?.id])
 
+  const selectedRuntime = runtimes.find(({ id }) => id === draft.agent)
+  const inherited = selectedRuntime?.default_selection
   const reasoningLevels = useMemo(() => {
-    const selected = catalog.find(({ slug }) => slug === draft.model)
+    const selected = catalog.find(({ slug }) => slug === (draft.model || inherited?.model))
     return selected
       ? selected.reasoningLevels
       : [...new Set(catalog.flatMap(({ reasoningLevels: levels }) => levels))]
-  }, [catalog, draft.model])
-  const selectedRuntime = runtimes.find(({ id }) => id === draft.agent)
+  }, [catalog, draft.model, inherited])
   const isolation = selectedRuntime?.capabilities?.contextIsolation as {
     skills?: boolean
     integrations?: boolean
@@ -199,8 +200,8 @@ export function ScheduleEditorDialog({
     try {
       const response = await api.runtimeModels(agent)
       if (request !== catalogRequest.current) return
-      setCatalog(normalizeModelCatalog(response.models, agent))
-      setCatalogState('ready')
+      setCatalog(normalizeModelCatalog(response.source === 'live' ? response.models : [], agent))
+      setCatalogState(response.source === 'live' ? 'ready' : 'error')
     } catch {
       if (request !== catalogRequest.current) return
       setCatalogState('error')
@@ -255,7 +256,7 @@ export function ScheduleEditorDialog({
   const catalogNote = catalogState === 'loading'
     ? '正在读取本机 Runtime model catalog…'
     : catalogState === 'error'
-      ? 'Model catalog 当前不可用；可以使用 Runtime default。'
+      ? 'Model catalog 当前不可用；将保留已有选择。'
       : ''
 
   const curlCommand = [
@@ -438,9 +439,9 @@ export function ScheduleEditorDialog({
                     <summary><h3>高级设置</h3><ChevronRight aria-hidden="true" /></summary>
                   <div className="schedule-editor__advanced-body">
                     <div className="schedule-editor__grid">
-                      <div className="schedule-editor__field"><FieldLabel>执行客户端</FieldLabel><Select aria-label="Agent" disabled={busy} value={draft.agent} onValueChange={(key) => void changeAgent(String(key))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent>{runtimes.map((runtime) => <SelectItem value={runtime.id} key={runtime.id}>{runtime.display_name}</SelectItem>)}</SelectContent></Select></div>
-                      <div className="schedule-editor__field"><FieldLabel>Model</FieldLabel><Select aria-label="Model" disabled={busy || catalogState !== 'ready'} value={draft.model || 'default'} onValueChange={(key) => { const model = String(key) === 'default' ? '' : String(key); const selected = catalog.find(({ slug }) => slug === model); setDraft((current) => ({ ...current, model, reasoning_effort: selected && current.reasoning_effort && !selected.reasoningLevels.includes(current.reasoning_effort) ? '' : current.reasoning_effort })); setError('') }}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">跟随本地默认</SelectItem>{catalog.map((model) => <SelectItem value={model.slug} key={model.slug}>{model.displayName} · {model.slug}</SelectItem>)}</SelectContent></Select></div>
-                      {selectedRuntime?.capabilities?.reasoning !== false ? <div className="schedule-editor__field"><FieldLabel>{draft.agent === 'opencode' ? 'Variant' : 'Reasoning'}</FieldLabel><Select aria-label={draft.agent === 'opencode' ? 'Variant' : 'Reasoning'} disabled={busy || catalogState !== 'ready'} value={draft.reasoning_effort || 'default'} onValueChange={(key) => update('reasoning_effort', String(key) === 'default' ? '' : String(key))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">跟随本地默认</SelectItem>{reasoningLevels.map((level) => <SelectItem value={level} key={level}>{level}</SelectItem>)}</SelectContent></Select></div> : null}
+                      <div className="schedule-editor__field"><FieldLabel>执行客户端</FieldLabel><Select aria-label="Agent" disabled={busy} value={draft.agent} onValueChange={(key) => void changeAgent(String(key))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent>{runtimes.map((runtime) => <SelectItem value={runtime.id} key={runtime.id}>{runtime.display_name}{runtime.state !== 'ready' ? ' · 不可用' : ''}</SelectItem>)}</SelectContent></Select></div>
+                      <div className="schedule-editor__field"><FieldLabel>Model</FieldLabel><Select aria-label="Model" disabled={busy || catalogState !== 'ready'} value={draft.model || 'default'} onValueChange={(key) => { const model = String(key) === 'default' ? '' : String(key); const selected = catalog.find(({ slug }) => slug === model); setDraft((current) => ({ ...current, model, reasoning_effort: !model || selected && current.reasoning_effort && !selected.reasoningLevels.includes(current.reasoning_effort) ? '' : current.reasoning_effort })); setError('') }}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">跟随全局默认{inherited && ' · ' + inherited.model}</SelectItem>{draft.model && !catalog.some(row => row.slug === draft.model) && <SelectItem value={draft.model}>{draft.model} · 未验证</SelectItem>}{catalog.map((model) => <SelectItem value={model.slug} key={model.slug}>{model.displayName}{model.displayName !== model.slug && ' · ' + model.slug}</SelectItem>)}</SelectContent></Select></div>
+                      {selectedRuntime?.capabilities?.reasoning !== false ? <div className="schedule-editor__field"><FieldLabel>{draft.agent === 'opencode' ? 'Variant' : 'Reasoning'}</FieldLabel><Select aria-label={draft.agent === 'opencode' ? 'Variant' : 'Reasoning'} disabled={busy || catalogState !== 'ready'} value={draft.reasoning_effort || 'default'} onValueChange={(key) => update('reasoning_effort', String(key) === 'default' ? '' : String(key))}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="default">{draft.model ? '模型默认' : inherited?.effort ? '跟随全局 · ' + inherited.effort : '跟随全局默认'}</SelectItem>{draft.reasoning_effort && !reasoningLevels.includes(draft.reasoning_effort) && <SelectItem value={draft.reasoning_effort}>{draft.reasoning_effort} · 未验证</SelectItem>}{reasoningLevels.map((level) => <SelectItem value={level} key={level}>{level}</SelectItem>)}</SelectContent></Select></div> : null}
                       {draft.agent === 'codex' && <div className="schedule-editor__field"><FieldLabel>Fast mode</FieldLabel><Select aria-label="Fast mode" disabled={busy} value={draft.fast_mode || 'inherit'} onValueChange={(key) => update('fast_mode', String(key) === 'inherit' ? '' : String(key) as 'on' | 'off')}><SelectTrigger size="sm"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="inherit">跟随 Codex 默认</SelectItem><SelectItem value="on">开启</SelectItem><SelectItem value="off">关闭（普通速度）</SelectItem></SelectContent></Select></div>}
                       <div className="schedule-editor__field"><FieldLabel htmlFor="schedule-timeout">Timeout (seconds)</FieldLabel><Input disabled={busy} id="schedule-timeout" max={86_400} min={60} type="number" value={draft.timeout_seconds} onChange={(event) => update('timeout_seconds', event.currentTarget.value)} /></div>
                     </div>

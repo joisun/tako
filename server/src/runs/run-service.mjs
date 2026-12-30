@@ -1,3 +1,4 @@
+import { selectModel } from '../runtime/model-selection.mjs'
 import { createAgentExecution } from '../agent-execution.mjs'
 import { runtimeEvent } from '../runtime/runtime-event.mjs'
 import { scheduleExecutionPrompt } from '../session-policy.mjs'
@@ -11,6 +12,7 @@ import {
 export function createRunService({
   runStore,
   registry,
+  defaultFor = () => null,
   supervisor,
   eventHub,
   logStore,
@@ -37,7 +39,8 @@ export function createRunService({
     if (shuttingDown) throw serviceError('RUN_SERVICE_STOPPING', 'RunService is stopping')
     if (input.schedule?.enabled === false || input.schedule?.enabled === 0) throw serviceError('ACTION_DISABLED', 'Action is disabled')
     const runtimeId = input.schedule?.agent ?? 'codex'
-    const run = runStore.create({ ...input, runtime_id: runtimeId })
+    const schedule = { ...input.schedule, agent_default: defaultFor(runtimeId) }
+    const run = runStore.create({ ...input, schedule, runtime_id: runtimeId })
     scheduleLaunch(run)
     changed(run.id)
     return { run: publicRun(run) }
@@ -126,9 +129,13 @@ export function createRunService({
       }
       queued = runStore.prepareQueued?.(runId) ?? queued
       runStore.markRunning(runId)
+      const snapshot = queued.snapshot
+      const selection = selectModel({ model: snapshot.model, effort: snapshot.reasoning_effort },
+        snapshot.resume_session_id ? null : snapshot.agent_default)
+      const spec = { ...snapshot, model: selection.model, reasoning_effort: selection.effort }
       const resultFromAgent = await executeAgent({
-        runId, runtimeId: queued.runtime_id, invocationSpec: queued.snapshot,
-        spec: { ...queued.snapshot, prompt: scheduleExecutionPrompt(queued.snapshot, queued.data, queued.origin) },
+        runId, runtimeId: queued.runtime_id, invocationSpec: spec,
+        spec: { ...spec, prompt: scheduleExecutionPrompt(queued.snapshot, queued.data, queued.origin) },
         signal, logs,
         nextSequence() {
           sequence = Math.max(sequence, sequences.get(runId) ?? 0)

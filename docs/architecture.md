@@ -70,7 +70,9 @@ Shared infrastructure 负责 executable candidate ordering、canonicalization、
 
 Run store 允许同 Action 多条持久 queued，唯一索引只约束 running。RunService 按入队顺序串行，同一 Action 不并发启动；外部调用不合并或丢弃输入。行级 Run 在执行期间切换为 Stop，整体停用与 schedule_enabled/external_enabled 独立；停用入口不取消已经接收的 Run。
 
-当前注册 `codex` 和 `opencode`。增加 runtime 的最小范围应是：
+服务启动时只创建一个客户端注册表。Codex、OpenCode、Antigravity 和 Claude Code 在适配器中声明能力。Actions 只列出支持定时执行的客户端，Teams 按成员与规划能力筛选，摘要只使用 Codex。会话浏览和向已有会话发消息仍按数据源独立注册。
+
+添加可执行客户端时应完成以下验证。
 
 1. 新增一个 definition；
 2. 新增该 CLI 的 stream parser；
@@ -80,7 +82,9 @@ Run store 允许同 Action 多条持久 queued，唯一索引只约束 running�
 
 如果新增 runtime 需要修改 Run lifecycle、再建 daemon、再建数据库或让 browser 构造 command，说明 adapter boundary 设计错误，应先停止扩张。
 
-Registry list 只验证 executable availability，不探测登录态。登录态是易变的 provider execution state；真实 Run 才是权威证据。Model discovery 是独立、bounded、可 fallback 的 capability。
+客户端注册表缓存成功的版本探测和模型目录，最多五分钟。重新检测同时清除两项缓存，失败的目录查询可以重试。安装状态、服务可用性和模型目录来源分别返回。客户端负责登录，版本探测成功无法证明已登录。
+
+设置接口按客户端保存 agent_defaults。PATCH /api/v1/settings 中的 agent_default 只更新一个客户端的 id、model 和 effort，model 与 effort 同时为 null 时清除覆盖。保存具体选择需要实时目录验证。Action、团队成员执行、建队规划在入队时分别保存默认选择，启动新会话时按功能指定、入队默认、原生默认的顺序取值。续接时只保留局部指定值。摘要以 summary_model 为启用条件，default 表示跟随全局选择，执行前会解析成实际模型或省略参数。
 
 ## Actions 定义与调用
 
@@ -170,7 +174,7 @@ Actions 的 `GET /api/v1/scheduled-runs/:id/session-opening` 返回 `state`、`c
 
 ## Session browser
 
-`server/src/session-browser.mjs` 注册会话 adapter，独立于 Run ledger。当前仅注册 `runtime/adapters/codex-sessions.mjs`，未来 Claude Code 通过自己的 adapter 读取原生数据，无须模拟 Codex JSON-RPC。会话 provider 与 Actions runtime registry 的能力分别维护，关系工具支持某个 agent 不代表其原生 Sessions 数据读取已经实现。
+`server/src/session-browser.mjs` 注册会话 adapter，独立于 Run ledger。当前注册 Codex 和 Antigravity 两种原生会话数据源。会话 provider 与 Actions runtime registry 的能力分别维护，关系工具支持某个 agent 不代表其原生 Sessions 数据读取已经实现。
 
 Adapter 提供 `id/name/runtimeId/storeId/capabilities`、可信 `resumeOptions`、`list`、`workspaces`、`readSession`、`messages`、可选 `children/timeline/activity/branches` 和 `close`。跨来源引用由 `provider + store_id + session_id` 组成；store_id 由服务器配置的数据目录生成，客户端不能传入任意数据根。Codex 使用具体 thread.id，不使用 fork 共享的 root sessionId。resumeOptions.codexHome 显式设置恢复命令的 CODEX_HOME，避免终端环境切换到另一个数据源；launcher 只接受绝对路径并 shell-quote。列表统一返回 title、preview、workspace、branch、时间、state、可选 snippet、is_subagent、native_parent、forked_from 和 next_cursor；Codex 的 is_subagent 依据 parentThreadId 或 source.subAgent 标记，native_parent 优先使用 parentThreadId，再读取 source.subAgent.thread_spawn.parent_thread_id；无父级的 review 等 subagent 仍保留来源类型。Codex 的 state-db 列表可能省略 fork 来源，列表和搜索结果以最多 4 并发的 `thread/read(includeTurns:false)` 补齐关系；复用现有共享连接，列表结果进入原有元数据页缓存，保留原分页及搜索节选。搜索能力必须显式声明。数据源是真相来源，不将 transcript、搜索命中或目录清单写入 SQLite。
 

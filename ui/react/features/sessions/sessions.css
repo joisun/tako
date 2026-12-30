@@ -439,6 +439,3 @@
 .session-pinned-card { min-width: 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-1); }
 .session-tree__row > .session-summary button { position: relative; z-index: 2; }
 .session-pinned-card .session-summary { margin-top: 8px; }
-.session-summary-settings { display: grid; gap: 8px; border: 0; padding: 0; margin: 12px 0; }
-.session-summary-settings label { display: grid; grid-template-columns: 5em 1fr; align-items: center; }
-.session-summary-settings select { border: 1px solid var(--border-subtle); background: var(--surface-1); color: inherit; padding: 4px 8px; border-radius: 5px; }

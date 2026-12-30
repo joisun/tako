@@ -8,7 +8,6 @@ import { runtimeError } from '../runtime-errors.mjs'
 import { runtimeEvent } from '../runtime-event.mjs'
 
 const execFileAsync = promisify(execFile)
-const MODEL_CACHE_TTL_MS = 300_000
 const MODEL_PROBE_TIMEOUT_MS = 10_000
 const MAX_CONVERSATION_CHARS = 1024 * 1024
 const REASONING_LEVELS = Object.freeze([])
@@ -49,11 +48,8 @@ export function extractAgyUserText(content) {
 export function createAntigravityRuntimeDefinition({
   dataRoot = process.env.AGY_HOME ?? join(homedir(), '.gemini', 'antigravity-cli'),
   runCommand = execFileAsync,
-  clock = Date.now,
 } = {}) {
   const root = resolve(dataRoot)
-  let modelCache = null
-  let modelsExpireAt = 0
 
   return Object.freeze({
     id: 'antigravity',
@@ -70,6 +66,7 @@ export function createAntigravityRuntimeDefinition({
     }),
     fallbackModels: FALLBACK_MODELS,
     capabilities: Object.freeze({
+      scheduledExecution: true, collaboration: true, collaborationWrite: false,
       modelSelection: true,
       reasoning: false,
       sessionResume: true,
@@ -78,7 +75,6 @@ export function createAntigravityRuntimeDefinition({
       conversationHistory: true,
     }),
     async fetchModels({ launch }) {
-      if (modelCache && clock() < modelsExpireAt) return modelCache
       const { stdout } = await runCommand(launch.executable, ['models'], {
         timeout: MODEL_PROBE_TIMEOUT_MS,
         maxBuffer: 1024 * 1024,
@@ -87,9 +83,7 @@ export function createAntigravityRuntimeDefinition({
       if (!models.length) {
         throw runtimeError('MODEL_PROBE_FAILED', 'Antigravity 未返回可用模型。')
       }
-      modelCache = { source: 'live', models }
-      modelsExpireAt = clock() + MODEL_CACHE_TTL_MS
-      return modelCache
+      return { source: 'live', models }
     },
     async buildExecutionInvocation({ launch, spec }) {
       const args = ['--output-format', 'stream-json', ...sandboxArgs(spec.sandbox_mode)]

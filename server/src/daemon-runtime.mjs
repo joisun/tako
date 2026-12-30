@@ -275,7 +275,7 @@ export async function startDaemon({
   }
 
 
-  async function startScheduler() {
+  async function startScheduler(defaultFor) {
     let startupCount = 0
     try {
       const definitionsDirectory = config.scheduleDefinitionsDirectory ?? join(dataDirectory, 'schedules')
@@ -318,7 +318,7 @@ export async function startDaemon({
       const supervisor = createSupervisor({ runtimeEnvironment })
       const executeAgent = createAgentExecution({ registry: runtimeRegistry, supervisor, clock })
       runService = createRuns({
-        resources, executeAgent,
+        resources, executeAgent, defaultFor,
         runStore: schedulerStore,
         registry: runtimeRegistry,
         supervisor,
@@ -328,25 +328,21 @@ export async function startDaemon({
         onChange: (change) => hub.publish(change),
       })
       runService.recover()
-      const collaborationRegistry = createRuntimeRegistry({
-        definitions: [createCodexRuntime(), createClaudeRuntimeDefinition(), createAntigravityRuntimeDefinition()],
-        resolver: runtimeResolver,
-      })
       marketplace = createAgentMarketplace({database:executionDatabase,dataDirectory,clock,onChange:change=>hub.publish(change)})
       await marketplace.recover()
       const agentCatalog = createAgentCatalog({additionalLocalDefinitions:()=>marketplace.teamDefinitions()})
-      const teamExecute = createAgentExecution({ registry: collaborationRegistry, supervisor, clock })
       collaboration = createCollaborationRuntime({
         hydrateRunParts:createTeamPartTiming(),
         catalog: agentCatalog, memoryRoot:join(dataDirectory,'rooms','memory'), workspaceRoot:join(dataDirectory,'rooms','workspaces'),
-        store: createCollaborationStore({ database: executionDatabase, clock }), resources,
-        registry: collaborationRegistry,
-        executeAgent: teamExecute,
+        store: createCollaborationStore({ database: executionDatabase, clock, defaultFor }), resources,
+        registry: runtimeRegistry, defaultFor,
+        executeAgent,
         logs: createRunLogs({ root: join(dataDirectory, 'rooms', 'logs') }),
         onChange: change => hub.publish(change),
       })
       guidedTeams = createGuidedTeamPlanner({ database:executionDatabase, catalog:agentCatalog, marketplace,
-        executeAgent:teamExecute, memberRuntime:collaboration.memberRuntime,
+        executeAgent, defaultFor, memberRuntime:collaboration.memberRuntime,
+        memberIds: runtimeRegistry.supporting('collaboration'), plannerIds: runtimeRegistry.supporting('planning'),
         logs:createRunLogs({root:join(dataDirectory,'rooms','planning-logs')}),
         workspaceRoot:join(dataDirectory,'rooms','planning'),createRoom:collaboration.createGuidedRoom,
         postMessage:collaboration.postMessage,clock })
@@ -426,11 +422,6 @@ export async function startDaemon({
     const terminalLauncher = createLauncher({
       runtimeDirectory: join(dataDirectory, 'runtime'),
     })
-    const dashboardSettings = createSettings({
-      configPath: config.configPath ?? join(dataDirectory, 'config.json'),
-      terminalLauncher,
-      relocateDefinitionsDirectory,
-    })
     const sessionInventory = createSessionInventory()
     const resolverEnvironment = { ...process.env }
     if (typeof config.codexPath === 'string' && config.codexPath.length > 0) {
@@ -447,10 +438,15 @@ export async function startDaemon({
       }),
     })
     runtimeRegistry = createRuntimeRegistry({
-      definitions: [createCodexRuntime(), createOpenCodeRuntime({ runtimeEnvironment }), createAntigravityRuntimeDefinition()],
+      definitions: [createCodexRuntime(), createOpenCodeRuntime({ runtimeEnvironment }), createAntigravityRuntimeDefinition(), createClaudeRuntimeDefinition()],
       resolver: runtimeResolver,
     })
-    await startScheduler()
+    const dashboardSettings = createSettings({
+      configPath: config.configPath ?? join(dataDirectory, 'config.json'),
+      terminalLauncher, registry: runtimeRegistry, initialDefaults: config.agentDefaults,
+      relocateDefinitionsDirectory,
+    })
+    await startScheduler(dashboardSettings.defaultFor)
     const codexSessions = createSessionAdapter({ onChange: () => hub.publish() })
     const antigravitySessions = createAntigravitySessionAdapter({ onChange: () => hub.publish() })
     const sessionResume = createResumeService({

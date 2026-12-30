@@ -1,3 +1,4 @@
+import { clientName } from './team-clients'
 import { Menu } from '@base-ui/react/menu'
 import { AtSign, BookOpen, Crown, MoreHorizontal, Pencil, UserMinus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -17,7 +18,7 @@ export function RoomMemberList({members,leaderId,pending,leaderLocked,runtimes,a
     return <div className="room-member-row" key={member.id} data-leader={leader||undefined}>
       <button type="button" className="room-member-profile" aria-label={`查看 ${member.name} 的 Agent 定义`} onClick={()=>onInspect(member)}>
         <span className="room-member-avatar" title={status}><AgentAvatar id={member.id} name={member.name} avatar={member.avatar}/><i aria-hidden="true" data-state={working?'working':runtime??'pending'}/></span>
-        <span className="room-member-copy"><span className="room-member-name"><strong title={member.name}>{member.name}</strong>{leader?<span className="room-member-leader">Leader</span>:null}</span><span className="room-member-meta"><small>{member.runtime_id==='claude'?'Claude Code':'Codex'}</small>{working?<small className="room-member-activity">{working}</small>:null}<span className="sr-only">{status}</span></span></span>
+        <span className="room-member-copy"><span className="room-member-name"><strong title={member.name}>{member.name}</strong>{leader?<span className="room-member-leader">Leader</span>:null}</span><span className="room-member-meta"><small>{clientName(member.runtime_id)}</small>{working?<small className="room-member-activity">{working}</small>:null}<span className="sr-only">{status}</span></span></span>
       </button>
       <Menu.Root><Menu.Trigger render={<Button size="xs" variant="quiet" isIconOnly className="room-member-actions" aria-label={`${member.name} 的操作`}/>}><MoreHorizontal/></Menu.Trigger>
         <Menu.Portal><Menu.Positioner className="ui-positioner" side="bottom" align="end" sideOffset={5}><Menu.Popup className="room-member-menu room-theme" aria-label={`${member.name} 的操作菜单`}>

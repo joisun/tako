@@ -1,3 +1,5 @@
+import { requestId } from './request-id'
+import { clientName } from './team-clients'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, Paperclip, RotateCcw } from 'lucide-react'
 import { Extension, type Editor } from '@tiptap/core'
@@ -23,7 +25,7 @@ function MentionMenu({ items, command }: { items: LoopMember[]; command: (attrs:
     <CommandList aria-label="选择团队 Agent">
       <CommandEmpty>没有匹配的成员</CommandEmpty>
       <CommandGroup>{items.map(member => <CommandItem key={member.id} value={member.id} onSelect={() => command({ id:member.id, label:member.name })}>
-        <span className="room-member-mark"><AgentAvatar id={member.id} name={member.name} avatar={member.avatar}/></span><span><strong>{member.name}</strong><small>{member.runtime_id==='claude'?'Claude Code':'Codex'}</small></span>
+        <span className="room-member-mark"><AgentAvatar id={member.id} name={member.name} avatar={member.avatar}/></span><span><strong>{member.name}</strong><small>{clientName(member.runtime_id)}</small></span>
       </CommandItem>)}</CommandGroup>
     </CommandList>
   </Command>
@@ -34,7 +36,7 @@ export function RoomComposer({ api,roomId,members, disabled, pending, onSend, in
   const attachmentItems=useRef<ComposerAttachment[]>([]),uploads=useRef(new Map<string,AbortController>()),previews=useRef(new Set<string>())
   const fileInput=useRef<HTMLInputElement>(null)
   const [hasContent, setHasContent] = useState(false)
-  const editor = useRef<Editor | null>(null), form = useRef<HTMLFormElement>(null), requestKey = useRef(crypto.randomUUID())
+  const editor = useRef<Editor | null>(null), form = useRef<HTMLFormElement>(null), requestKey = useRef(requestId())
   const roster = useRef(members); roster.current = members
   const sending = useRef(false), inserted = useRef('')
   function updateAttachments(items:ComposerAttachment[]){attachmentItems.current=items;setAttachments(items)}
@@ -60,9 +62,9 @@ export function RoomComposer({ api,roomId,members, disabled, pending, onSend, in
       if(!ATTACHMENT_TYPES.has(file.type)&&!(file.type===''&&/\.(png|jpe?g|webp|gif|pdf)$/i.test(file.name))){setFileError('支持 PNG、JPEG、WebP、GIF 和 PDF 文件');continue}
       const preview=file.type.startsWith('image/')?URL.createObjectURL(file):undefined
       if(preview)previews.current.add(preview)
-      const item={id:crypto.randomUUID(),file,preview}
+      const item={id:requestId(),file,preview}
       updateAttachments([...attachmentItems.current,item])
-      requestKey.current=crypto.randomUUID()
+      requestKey.current=requestId()
       void uploadFile(item)
     }
   }
@@ -70,7 +72,7 @@ export function RoomComposer({ api,roomId,members, disabled, pending, onSend, in
     uploads.current.get(item.id)?.abort()
     releasePreview(item)
     updateAttachments(attachmentItems.current.filter(value=>value.id!==item.id))
-    requestKey.current=crypto.randomUUID()
+    requestKey.current=requestId()
   }
   const [ready,setReady]=useState(false)
   useEffect(()=>{
@@ -123,7 +125,7 @@ export function RoomComposer({ api,roomId,members, disabled, pending, onSend, in
     current.state.doc.descendants(node => { if (node.type.name === 'mention' && ids.has(node.attrs.id)) mentions.add(node.attrs.id) })
     sending.current = true; current.setEditable(false,false)
     try {
-      if (await onSend(text??'',requestKey.current,[...mentions],files.map(item=>item.attachment!))) { current.commands.clearContent(); files.forEach(releasePreview); updateAttachments([]); requestKey.current = crypto.randomUUID() }
+      if (await onSend(text??'',requestKey.current,[...mentions],files.map(item=>item.attachment!))) { current.commands.clearContent(); files.forEach(releasePreview); updateAttachments([]); requestKey.current = requestId() }
     } finally { sending.current = false; if (!current.isDestroyed) current.setEditable(!disabled,false) }
   }
   return <PromptInput ref={form} className="room-composer" data-dragging={dragging||undefined} onSubmit={submit}
@@ -134,7 +136,7 @@ export function RoomComposer({ api,roomId,members, disabled, pending, onSend, in
     <PromptInputBody><EditorProvider limit={20000} placeholder="说明你的任务，或 @ 一位成员…" extensions={extensions} editable={!disabled && !pending}
       editorProps={{ attributes:{ role:'textbox', 'data-slot':'input-group-control', 'aria-label':'发送团队消息', 'aria-multiline':'true', 'aria-autocomplete':'list', 'aria-haspopup':'listbox', 'aria-expanded':'false' } }}
       onCreate={({ editor:current }) => { editor.current = current; setReady(true) }}
-      onUpdate={({ editor:current, transaction }) => { setHasContent(!!current.getText().trim()); if (transaction.docChanged) requestKey.current = crypto.randomUUID() }} /></PromptInputBody>
+      onUpdate={({ editor:current, transaction }) => { setHasContent(!!current.getText().trim()); if (transaction.docChanged) requestKey.current = requestId() }} /></PromptInputBody>
     {attachments.length?<PromptInputHeader><Attachments>{attachments.map(item=><Attachment key={item.id} data-state={item.error?'error':item.attachment?'ready':'uploading'}>
       {item.preview?<img src={item.preview} alt={item.file.name}/>:null}<AttachmentInfo name={item.file.name} path={item.attachment?.path??item.file.name} mediaType={item.attachment?.media_type??item.file.type}/>
       {!item.attachment&&!item.error?<span role="status"><LoaderCircle className="room-spinner"/>上传中</span>:null}

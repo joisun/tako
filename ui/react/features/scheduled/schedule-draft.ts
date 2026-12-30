@@ -69,6 +69,7 @@ function boundedText(value: unknown, name: string, limit: number) {
 
 function safeModelSlug(value: unknown, agent = 'codex') {
   const normalized = text(value)
+  if (normalized === 'default') return ''
   return (agent === 'opencode' ? OPENCODE_MODEL : MODEL_SLUG).test(normalized) ? normalized : ''
 }
 
@@ -181,7 +182,7 @@ export function scheduleToDraft(source: Partial<ScheduleRecord> = {}): ScheduleD
 export function normalizeModelCatalog(value: RuntimeModel[], agent = 'codex'): ModelOption[] {
   if (!Array.isArray(value) || value.length > (agent === 'opencode' ? 2000 : 100)) throw new TypeError('Runtime model catalog 响应无效')
   const seen = new Set<string>()
-  return value.map((item) => {
+  return value.filter(item => (item.id ?? item.slug) !== 'default').map((item) => {
     const slug = safeModelSlug(item.id ?? item.slug, agent)
     const displayName = text(item.displayName ?? item.display_name ?? slug)
     const description = text(item.description)

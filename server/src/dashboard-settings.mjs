@@ -1,3 +1,4 @@
+import { verifiedSelection } from './runtime/model-selection.mjs'
 import { constants } from 'node:fs'
 import { access, chmod, lstat, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve } from 'node:path'
@@ -25,6 +26,8 @@ async function readConfig(configPath, readFileImpl) {
 export function createDashboardSettings({
   configPath,
   terminalLauncher,
+  registry,
+  initialDefaults = {},
   relocateDefinitionsDirectory = null,
   readFileImpl = readFile,
   writeFileImpl = writeFile,
@@ -39,6 +42,7 @@ export function createDashboardSettings({
     throw new TypeError('configPath is required')
   }
   if (!terminalLauncher?.options) throw new TypeError('terminalLauncher.options is required')
+  let defaults = initialDefaults
   let updateQueue = Promise.resolve()
 
   function configuredDefinitionsDirectory(config) {
@@ -57,6 +61,7 @@ export function createDashboardSettings({
     return {
       settings: {
         resume_terminal: selected,
+        ...(config.agent_defaults && { agent_defaults: config.agent_defaults }),
         ...(config.summary_model ? { summary_model: config.summary_model, summary_effort: config.summary_effort ?? null } : {}),
         schedule_definitions_dir: configuredDefinitionsDirectory(config),
       },
@@ -75,7 +80,7 @@ export function createDashboardSettings({
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw settingsError('SETTINGS_INVALID', 'Settings payload must be an object.')
     }
-    const allowed = new Set(['resume_terminal', 'schedule_definitions_dir', 'summary_model', 'summary_effort'])
+    const allowed = new Set(['resume_terminal', 'schedule_definitions_dir', 'summary_model', 'summary_effort', 'agent_default'])
     for (const key of Object.keys(input)) {
       if (!allowed.has(key)) throw settingsError('SETTINGS_INVALID', `Unsupported settings field: ${key}.`)
     }
@@ -113,20 +118,39 @@ export function createDashboardSettings({
       }
     }
 
-    const summary = {}
+    const changes = {}
+    if ('agent_default' in input) {
+      const { id, model, effort } = input.agent_default ?? {}
+      if (typeof id !== 'string' || !registry.get(id).capabilities.modelSelection) {
+        throw settingsError('SETTINGS_INVALID', '此客户端不支持设置模型。')
+      }
+      const next = { ...config.agent_defaults }
+      if (model === null && effort === null) delete next[id]
+      else {
+        if (!verifiedSelection(await registry.models(id), model, effort)) {
+          throw settingsError('SETTINGS_INVALID', '请选择当前客户端支持的模型和推理强度。')
+        }
+        next[id] = { model, effort }
+      }
+      changes.agent_defaults = next
+    }
     if ('summary_model' in input || 'summary_effort' in input) {
       if (!isCodexModelSlug(input.summary_model)
         || (input.summary_effort !== null && !isCodexReasoningLevel(input.summary_effort))) {
         throw settingsError('SETTINGS_INVALID', '请选择有效的摘要模型和推理强度。')
       }
-      summary.summary_model = input.summary_model
-      summary.summary_effort = input.summary_effort
+      if (input.summary_model === 'default' ? input.summary_effort !== null
+        : !verifiedSelection(await registry.models('codex'), input.summary_model, input.summary_effort)) {
+        throw settingsError('SETTINGS_INVALID', '请选择可用的 Codex 模型和推理强度。')
+      }
+      changes.summary_model = input.summary_model
+      changes.summary_effort = input.summary_effort
     }
     const changedTerminal = config.resume_terminal !== terminal
     const changedDefinitions = configuredDefinitionsDirectory(config) !== definitionsDir
     const nextConfig = {
       ...config,
-      ...summary,
+      ...changes,
       resume_terminal: terminal,
       ...(changedDefinitions ? { schedule_definitions_dir: definitionsDir } : {}),
     }
@@ -136,6 +160,7 @@ export function createDashboardSettings({
         await writeFileImpl(temporaryPath, `${JSON.stringify(nextConfig, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
         await chmodImpl(temporaryPath, 0o600)
         await renameImpl(temporaryPath, configPath)
+        if (changes.agent_defaults) defaults = changes.agent_defaults
       } catch (error) {
         await rmImpl(temporaryPath, { force: true }).catch(() => undefined)
         throw settingsError('SETTINGS_WRITE_FAILED', 'Unable to save TAKO settings.', {
@@ -149,7 +174,7 @@ export function createDashboardSettings({
         throw settingsError('SCHEDULE_RELOCATION_UNAVAILABLE', 'The running Scheduler cannot relocate its definitions directory.')
       }
       relocation = await relocateDefinitionsDirectory({ directory: definitionsDir, persist: persistConfig })
-    } else if (changedTerminal || summary.summary_model) {
+    } else if (changedTerminal || Object.keys(changes).length) {
       await persistConfig()
     }
     return present(nextConfig, { relocation })
@@ -161,5 +186,5 @@ export function createDashboardSettings({
     return operation
   }
 
-  return { get, update }
+  return { get, update, defaultFor: id => defaults[id] }
 }

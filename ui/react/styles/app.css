@@ -905,8 +905,17 @@
   backdrop-filter: blur(4px);
 }
 
+.agent-settings { margin-top: 16px; font-size: 13px; }
+.agent-settings header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.agent-settings p, .agent-settings header span { color: var(--fg-muted); font-size: 12px; margin: 3px 0; }
+.agent-row { border-top: 1px solid var(--control-border); margin-top: 12px; padding-top: 12px; }
+.agent-fields { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.agent-fields label { flex: 2 1 180px; min-width: 0; display: grid; gap: 4px; }
+.agent-fields label + label { flex: 1 1 100px; }
+.agent-fields select { min-width: 0; width: 100%; border: 1px solid var(--control-border); background: var(--surface-1); color: inherit; border-radius: 6px; padding: 5px; }
+
 .settings-modal {
-  width: min(440px, 100%);
+  width: min(520px, 100%);
   max-height: calc(100dvh - 32px);
   overflow: auto;
   border: 1px solid var(--control-border);

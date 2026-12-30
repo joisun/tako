@@ -43,7 +43,7 @@ export function createDefinitionScheduleService({
   function registeredAgent(value = 'codex') {
     const agent = boundedString(value, 'agent', 64)
     if (!AGENT.test(agent)) fail('SCHEDULE_INPUT_INVALID', 'agent is invalid', { field: 'agent' })
-    runtimeRegistry.get(agent)
+    if (runtimeRegistry.get(agent)?.capabilities?.scheduledExecution === false) fail('SCHEDULE_INPUT_INVALID', '该客户端不支持 Actions', { field: 'agent' })
     return agent
   }
 

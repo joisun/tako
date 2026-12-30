@@ -12,7 +12,7 @@ function userText(input){
   return input.text.trim()
 }
 const attachmentSummary=input=>`附件：${input.attachments.map(value=>value.name).join('、')}`
-export function createConversationOperations({ db, clock, createId, communication,reports }) {
+export function createConversationOperations({ db, clock, createId, communication,reports,queueRun }) {
   const now = () => new Date(clock()).toISOString()
   const task = id => { const row = db.prepare('SELECT * FROM loop_tasks WHERE id=?').get(id); if (!row) throw loopError('LOOP_NOT_FOUND', '任务不存在', 404); return { ...row, config: parse(row.config_json) } }
   const run = id => { const row = db.prepare('SELECT * FROM loop_runs WHERE id=?').get(id); if (!row) throw loopError('LOOP_NOT_FOUND', '执行不存在', 404); return row }
@@ -57,7 +57,7 @@ export function createConversationOperations({ db, clock, createId, communicatio
     const phase = payload.intent === 'lead' ? 'leading' : payload.intent === 'verify' ? 'verifying' : payload.write_access ? 'implementing' : 'discussing'
     db.prepare(`INSERT INTO loop_runs(id,task_id,member_id,phase,stage,attempt,revision,generation,status,created_at,routing_json) VALUES(?,?,?,?,?,1,?,?,'queued',?,?)`)
       .run(id, current.id, memberId, phase, stage, current.revision, current.generation, now(), JSON.stringify({ ...payload, inbox_id: pending.id, source_message_id:pending.message_id, parent_run_id: root?.source_run_id??pending.source_run_id }))
-    db.prepare("INSERT INTO loop_outbox VALUES(?,'queued')").run(id)
+    queueRun(id, memberId)
     event(current.id, id, 'mention_queued', { member_id: memberId, reason: pending.reason, source_run_id: pending.source_run_id })
     db.prepare('UPDATE loop_tasks SET phase=?,updated_at=? WHERE id=?').run(phase, now(), current.id)
   }

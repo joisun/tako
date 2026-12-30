@@ -21,17 +21,14 @@ function nextMessageId() {
 
 export function createOpenCodeRuntimeDefinition({ startServer = startOpenCodeServer, runtimeEnvironment, pollMs = 1_000 } = {}) {
   const open = (options) => startServer({ ...options, runtimeEnvironment })
-  let catalog = null
-  let catalogExpires = 0
   return {
     id: 'opencode', displayName: 'OpenCode',
     launch: { overrideEnv: 'OPENCODE_BIN', executableNames: ['opencode'], packagedCandidates: [], platformResolvers: [] },
     versionProbe: { args: ['--version'], timeout_ms: 5_000 },
     fallbackModels: [],
-    capabilities: { modelSelection: true, reasoning: true, sandbox: false, sessionResume: true, interactiveSession: true, conversationHistory: true },
+    capabilities: { scheduledExecution: true, collaboration: false, modelSelection: true, reasoning: true, sandbox: false, sessionResume: true, interactiveSession: true, conversationHistory: true },
     createInteractiveSession: options => createSession({ ...options, open, pollMs }),
     async fetchModels({ launch }) {
-      if (catalog && Date.now() < catalogExpires) return catalog
       const client = await open({ executable: launch.executable, cwd: homedir() })
       try {
         const providers = await client.request('GET', '/provider')
@@ -45,9 +42,7 @@ export function createOpenCodeRuntimeDefinition({ startServer = startOpenCodeSer
               reasoningLevels: Object.keys(model.variants ?? {}).filter(key => !model.variants[key]?.disabled).slice(0,16) })
           }
         }
-        catalog = { source: 'live', models: models.slice(0,2000) }
-        catalogExpires = Date.now() + 300_000
-        return catalog
+        return { source: 'live', models: models.slice(0,2000) }
       } finally { client.close() }
     },
     async sessionExists({ launch, sessionId, workspace }) {

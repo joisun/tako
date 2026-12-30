@@ -125,9 +125,15 @@ export interface SessionMessagesPage {
   truncated: boolean
 }
 
+export interface AgentSelection {
+  model: string
+  effort: string | null
+}
+
 export interface DashboardSettingsResponse {
   local_actions_supported?: boolean
   settings: {
+    agent_defaults?: Record<string, AgentSelection>
     summary_model?: string
     summary_effort?: string | null
     resume_terminal: string
@@ -251,6 +257,10 @@ export interface RuntimeStatus {
   id: string
   display_name: string
   state: 'ready' | 'unavailable' | string
+  default_selection?: AgentSelection
+  installation?: 'installed' | 'unavailable' | 'missing'
+  launch?: { version: string } | null
+  models?: RuntimeModel[]
   models_source?: string
   error_code?: string | null
   capabilities?: Record<string, unknown>

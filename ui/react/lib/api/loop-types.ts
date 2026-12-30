@@ -11,7 +11,7 @@ export interface AgentCatalog { definitions: AgentDefinition[]; errors: { source
 export interface LoopAvatar {seed:string;style?:string;version?:number;hairVariant?:string;eyesVariant?:string;baseColor?:string;hairColor?:string;shirtColor?:string}
 export interface LoopUsage {total:Partial<Record<'inputTokens'|'cachedInputTokens'|'cacheWriteInputTokens'|'outputTokens'|'reasoningOutputTokens'|'totalTokens',number>>;last:LoopUsage['total'];modelContextWindow:number|null}
 export interface LoopPart {created_at?:string;updated_at?:string;sequence?:number;timing_source?:'observed'|'native';id:string;type:'reasoning'|'text'|'tool'|'usage';phase?:'commentary'|'partial_answer'|'final_answer';origin?:'agent'|'hook';text:string;state:string;truncated?:boolean;label?:string;input?:string;output?:string;summary?:{index:number;text:string}[];files?:{path:string;kind:'add'|'update'|'delete'}[];usage?:LoopUsage}
-export interface LoopMember { id: string; room_id: string; name: string; runtime_id: 'codex' | 'claude'; instructions: string; profile?: AgentDefinition | null; avatar?:LoopAvatar|null; execution_config?: {model:string|null;effort?:string|null} | null }
+export interface LoopMember { id: string; room_id: string; name: string; runtime_id: 'codex' | 'claude' | 'antigravity'; instructions: string; profile?: AgentDefinition | null; avatar?:LoopAvatar|null; execution_config?: {model:string|null;effort?:string|null} | null }
 export interface TeamEvidence {id:string;reference:string;sha256:string;read_at:string;state?:'unchanged_since_read'|'needs_recheck'|'unavailable'}
 export interface TeamFinding {id:string;text:string;evidence_ids:string[];review_state?:'unverified'|'needs_recheck'|'evidence_version_current'}
 export interface TeamReport {id:string;version:number;run_id:string;member_id:string;excerpt:string;submission:LoopSubmission|null;evidence:TeamEvidence[];findings:TeamFinding[];evidence_boundary:string}
@@ -49,7 +49,7 @@ export interface LoopTaskInput {
   participants: string[]; request_key: string; timeout_seconds?: number; max_runs?: number
 }
 
-export interface RoomRuntime { id:string; state:'ready'|'unavailable'; source:string; models:{id:string;displayName?:string;reasoningLevels?:(string|{reasoningEffort?:string;reasoning_effort?:string})[];defaultReasoningLevel?:string}[]; model_override_supported:boolean; error_code?:string|null }
+export interface RoomRuntime { default_selection?: import('./types').AgentSelection; id:string; state:'ready'|'unavailable'; source:string; models:{id:string;displayName?:string;reasoningLevels?:(string|{reasoningEffort?:string;reasoning_effort?:string})[];defaultReasoningLevel?:string}[]; model_override_supported:boolean; error_code?:string|null }
 export type WorkItemColumn = 'backlog'|'working'|'review'|'done'
 export interface RoomWorkTracking {
   kind:'task'|'assignment'; task_id:string; task_title:string; assignment_id:string|null; source_message_id:string|null; requester_id:string|null

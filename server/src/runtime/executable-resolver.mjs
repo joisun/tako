@@ -52,7 +52,7 @@ export function createExecutableResolver({
       throw runtimeError(
         'RUNTIME_UNAVAILABLE',
         `No working executable found for runtime ${definition.id}`,
-        { runtime_id: definition.id },
+        { runtime_id: definition.id, installation: inspected ? 'unavailable' : 'missing' },
       )
     },
   })

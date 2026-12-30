@@ -22,7 +22,7 @@ TAKO 是运行在本机的 coding-agent 会话与自动化控制台。Sessions �
 - runtime registry 已按 multi-CLI contract 设计，后续 runtime 只增加 adapter，不增加第二套调度链路；
 - 所有数据都保存在本机，不需要 cloud account 或 auth token。
 
-**Teams / Agent Loop**：在团队中说明任务，由 Leader 按依赖委派成员、接收结果、安排验证并交付。支持从本地全局定义、ECC 和 Agency Agents 在线目录导入完整角色，市场可切换来源并手动刷新，市场角色先保存到本地，成员可配置别名、离线搭配头像、客户端、经验证的模型及推理强度。显式 @ 直接派发，独立工作按资源和可配置并发执行；结果交回实际请求者，必要时由 Leader 协调。Teams 通过 SSE 接收实时片段；Codex Turn 请求详细公开思考内容，思考时显示当前公开摘要的 shimmer，结束后从时间线移除，支持按原生 Session 去重的 Token 用量及仅路径和状态的文件记录（无 diff）。团队支持工具详情、图片/PDF 选择上传、粘贴与拖拽、交付文件预览和下载，以及解散、移出当前团队及本地目录定义删除。通过 `@成员` 选择接收人，无须新任务表单。Teams 提供对话与持久化 Kibo 看板切换，看板自动追踪当前团队的会话目标、委派、执行、阻塞与正式报告，并保留独立的人工记录。创建团队只需名称，任务、项目路径与分支在对话中说明。内部执行目录由服务准备，独立新应用无需先提供项目路径；已有项目根据任务及已有上下文直接准备，无须重复确认或原样粘贴路径；无关成员执行不阻止追加项目，验证方式按任务选择，原生答复不强制调用 submit_result，Teams 不再按默认 24 轮或 10 分钟截断；支持隔离执行、继续已有本地分支或明确复用原目录。消息按文字、工具和成员动作的真实时间交错展示，@ 接收人直接显示在消息正文；消息用途由工具填写，接收人通过正文行内 @ 表达，不另加用途标签。支持成员原生会话续接、执行中 steer 补充消息与报告、投递与答复状态分离、关联问答及版本化正式报告按需读取；所有成员共用协作约定，内部进度不发群聊，工具回执区分通知计划与实际投递；重复完成通知合并，客户端自动续轮独立折叠，并保留带来源的共享决定与摘要。资料存储由 TAKO 管理，后台备份可用于恢复团队，备份失败不阻断协作；迁移后先暂停核对旧执行，项目代码和客户端原生日志单独迁移。Codex 实际委派、实施、审阅和交付已跑通；Claude 仅开放讨论与审阅，真实模型侧验收尚未完成。导航顺序为 Sessions、Actions、Teams。团队原生会话在 Sessions 按团队名分组，显示成员头像与别名；左侧团队菜单支持“复制房间”，沿用成员及配置创建新的空白团队；同时提供解散和删除，删除后历史会话仍可查阅。详见[架构与接口](docs/agent-loop.md)及[验证记录](docs/job/agent-loop/03-phases.md)。
+**Teams / Agent Loop**：在团队中说明任务，由 Leader 按依赖委派成员、接收结果、安排验证并交付。支持从本地全局定义、ECC 和 Agency Agents 在线目录导入完整角色，市场可切换来源并手动刷新，市场角色先保存到本地，成员可配置别名、离线搭配头像、客户端、经验证的模型及推理强度。显式 @ 直接派发，独立工作按资源和可配置并发执行；结果交回实际请求者，必要时由 Leader 协调。Teams 通过 SSE 接收实时片段；Codex Turn 请求详细公开思考内容，思考时显示当前公开摘要的 shimmer，结束后从时间线移除，支持按原生 Session 去重的 Token 用量及仅路径和状态的文件记录（无 diff）。团队支持工具详情、图片/PDF 选择上传、粘贴与拖拽、交付文件预览和下载，以及解散、移出当前团队及本地目录定义删除。通过 `@成员` 选择接收人，无须新任务表单。Teams 提供对话与持久化 Kibo 看板切换，看板自动追踪当前团队的会话目标、委派、执行、阻塞与正式报告，并保留独立的人工记录。创建团队只需名称，任务、项目路径与分支在对话中说明。内部执行目录由服务准备，独立新应用无需先提供项目路径；已有项目根据任务及已有上下文直接准备，无须重复确认或原样粘贴路径；无关成员执行不阻止追加项目，验证方式按任务选择，原生答复不强制调用 submit_result，Teams 不再按默认 24 轮或 10 分钟截断；支持隔离执行、继续已有本地分支或明确复用原目录。消息按文字、工具和成员动作的真实时间交错展示，@ 接收人直接显示在消息正文；消息用途由工具填写，接收人通过正文行内 @ 表达，不另加用途标签。支持成员原生会话续接、执行中 steer 补充消息与报告、投递与答复状态分离、关联问答及版本化正式报告按需读取；所有成员共用协作约定，内部进度不发群聊，工具回执区分通知计划与实际投递；重复完成通知合并，客户端自动续轮独立折叠，并保留带来源的共享决定与摘要。资料存储由 TAKO 管理，后台备份可用于恢复团队，备份失败不阻断协作；迁移后先暂停核对旧执行，项目代码和客户端原生日志单独迁移。Codex 实际委派、实施、审阅和交付已跑通；Claude 自动执行暂停，Antigravity 成员限只读。导航顺序为 Sessions、Actions、Teams。团队原生会话在 Sessions 按团队名分组，显示成员头像与别名；左侧团队菜单支持“复制房间”，沿用成员及配置创建新的空白团队；同时提供解散和删除，删除后历史会话仍可查阅。详见[架构与接口](docs/agent-loop.md)及[验证记录](docs/job/agent-loop/03-phases.md)。
 
 Teams 成员跨职责延续同一任务中的原生会话，委派可明确产物与验收要求，完全相同的未完成指派复用原执行。共享记忆按当前工作筛选，恢复时从已有记录重建有来源的工作进度。Teams 的 Codex 执行使用完整访问，支持任务内更新项目绑定；分支/worktree 改名后按 Git 标识刷新路径，保留成员会话和文件。用户明确的只读要求仍作为任务约束，Claude 当前仅支持讨论与审阅。Actions 与旧固定阶段任务的权限设置保持不变。
 
@@ -422,7 +422,7 @@ Codex 定时 Run 遇到模型容量不足、临时限流、模型连接失败或
 
 ### OpenCode 定时执行器
 
-安装并配置本机 OpenCode 后，Editor 可选择 `OpenCode`。可通过 `OPENCODE_BIN` 指定可执行文件；模型使用 `provider/model`（例如 `openai/gpt-5.4`），Variant 对应 OpenCode 模型变体，留空继承本机默认设置。模型目录仅显示已连接 provider 的模型。
+安装并配置本机 OpenCode 后，Editor 可选择 `OpenCode`。可通过 `OPENCODE_BIN` 指定可执行文件；模型使用 `provider/model`（例如 `openai/gpt-5.4`），Variant 对应 OpenCode 模型变体，未指定模型时使用本机 OpenCode 的全局选择。模型目录仅显示已连接 provider 的模型。
 
 OpenCode Run 使用独立、带随机认证密码的 loopback `opencode serve`，通过 HTTP 与 SSE 执行任务和推送文本、工具状态。支持到期执行、Run now、追加指令、停止、超时、历史对话，以及 `opencode --session` 终端恢复。OpenCode 服务诊断写入 stderr；工具标题或脱敏命令摘要写入 stdout；模型错误会保留 provider 返回的可读详情。取消时调用原生 session abort，再结束本次 Run 自己启动的服务，不影响已有 OpenCode 服务。
 
@@ -433,15 +433,34 @@ OpenCode 不提供 Codex 的操作系统沙箱，首版必须使用 `sandbox: da
 
 filesystem watcher 提供低延迟刷新，周期性 rescan 保证最终收敛。修改 Definitions directory 时，现有 definitions 会在同一个操作中安全迁移并切换 watcher，不需要重启 `daemon`。
 
-Runtime 与 model 由以下 API 动态获取：
+## 本机客户端和全局模型
+
+打开「设置 → 本机客户端」，TAKO 会在服务所在机器上查找支持的 CLI。安装或切换原生登录后，点「重新检测」即可刷新安装状态和模型列表。检测成功只表示客户端可用，当前适配器无法确认登录账号。登录、密钥和用量仍由原生客户端管理。
+
+| 客户端 | 可以使用的功能 |
+| --- | --- |
+| Codex | Actions、Teams、引导建队、会话摘要，需要已有的共享 app-server |
+| OpenCode | Actions，模型按已连接的服务列出，强度对应 Variant |
+| Antigravity | Actions、只读团队成员，模型由 `agy models` 提供 |
+| Claude Code | 可向已有终端会话排队发消息，暂不支持自动执行 |
+
+支持选模型的客户端可分别设置模型和推理强度。新会话先用功能内明确指定的模型，否则采用该客户端的全局默认。选择「跟随客户端默认」可取消全局覆盖。指定其他模型时不会套用全局模型的强度。服务在入队时记录当时的选择，修改设置不影响已排队或正在执行的任务，续接时不注入新的全局默认。
+
+会话摘要需要单独启用。可在设置中选「跟随 Codex 全局默认」或指定摘要专用模型。生成时，TAKO 将原会话节选交给临时只读的 Codex 会话处理，原会话也可以来自 Antigravity。
+
+### 客户端接口
+
+默认列表供 Actions 使用。设置使用 `?scope=all` 读取全部已支持的客户端、功能和实时模型目录。
 
 ```text
 GET  /api/v1/runtimes
+GET  /api/v1/runtimes?scope=all
+POST /api/v1/runtimes/refresh?scope=all
 POST /api/v1/runtimes/refresh
 GET  /api/v1/runtimes/:id/models
 ```
 
-Codex executable 用于版本探测和用户主动打开终端；模型目录由已有共享服务的 `model/list` 返回，真实 Run 也连接该服务。模型查询失败时 Editor 显示 fallback，执行时连接不可用则明确报错。
+Codex executable 用于版本探测和用户主动打开终端；模型目录由已有共享服务的 `model/list` 返回，真实 Run 也连接该服务。目录读取失败时保留原有选择，界面不提供未经验证的模型。执行时连接不可用会明确报错。
 
 ## Data and configuration
 
@@ -535,7 +554,7 @@ tail -n 100 ~/.config/tako/logs/tako.ndjson
 - `SERVICE_UNAVAILABLE`：先检查 `tako status` 与 `/health/ready`。
 - Dashboard 打不开：检查 `server_port` 是否被占用以及 `daemon.stderr.log`。
 - Runtime 为 `unavailable`：运行对应 CLI 的 `--version` 后重新打开 editor 或调用 `POST /api/v1/runtimes/refresh`；失败结果不会被长期缓存。registry 会自动补充 Homebrew、fnm/nvm/mise 等 GUI-missing toolchain directories，也可显式配置 `CODEX_BIN` / `codex_path`。
-- Model 使用 fallback：检查已有 Codex 共享服务是否可连接；模型目录来自 `model/list`，TAKO 不运行 `codex debug models`。
+- 模型目录不可用：检查已有 Codex 共享服务是否可连接；模型目录来自 `model/list`，TAKO 不运行 `codex debug models`。
 - Run 失败：在 Run Review 查看 stable error code、退出码、provider 错误详情与 stdout/stderr。模型在地区不可用时显示 `RUNTIME_MODEL_UNAVAILABLE` 和 provider 返回的原文；已有 Session ID 可点击后在 Terminal 继续对话。
 - 继承会话时出现 `RUNTIME_SESSION_IN_USE`：该会话已由其他 Codex 客户端持有写入权。退出对应终端或客户端中的会话后再重跑；TAKO 不会强制接管，也不会自动改为新建会话。
 - 历史对话不可用：确认对应 `thread_id` 仍存在于本机 Codex session inventory；TAKO 不保存第二份 transcript，因此 session 被 Codex 清理后只显示 Run `final_message`。
